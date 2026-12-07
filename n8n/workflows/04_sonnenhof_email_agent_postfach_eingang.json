@@ -1,0 +1,102 @@
+{
+  "id": "15H8b4lB4PqhuTuJ",
+  "name": "Sonnenhof E-Mail-Agent: Postfach-Eingang",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "p1",
+      "name": "Neue Mail (bestellung@)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "id": "qnNhlijAkxjw27gM",
+          "name": "Sonnenhof Mail IMAP (bestellung)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalisiert jede Mail und filtert interne Absender (verhindert Mail-Schleifen)\n// Sucht Kopfzeilen unabhängig von Schreibweise/Verschachtelung (messageId, message-id, metadata, headers ...)\nfunction suche(obj, ziel, tiefe = 0) {\n  if (!obj || typeof obj !== 'object' || tiefe > 3) return undefined;\n  for (const [k, v] of Object.entries(obj)) {\n    if (k.toLowerCase().replace(/[-_]/g, '') === ziel && v !== null && typeof v !== 'object') return String(v);\n  }\n  for (const v of Object.values(obj)) {\n    const r = suche(v, ziel, tiefe + 1);\n    if (r) return r;\n  }\n  return undefined;\n}\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const fromRaw = String(j.from || suche(j, 'from') || '');\n  const m = fromRaw.match(/<([^>]+)>/);\n  const absender = (m ? m[1] : fromRaw).trim().toLowerCase();\n  if (!absender || absender.endsWith('@sonnenhof.local')) continue;\n  const name = m ? fromRaw.replace(/<[^>]+>/, '').replace(/\"/g, '').trim() : '';\n  const roh = j.text || j.textPlain || String(j.html || j.textHtml || '').replace(/<[^>]+>/g, ' ');\n  const text = String(roh || '').replace(/\\r/g, '').trim().slice(0, 8000);\n  const betreff = String(j.subject || suche(j, 'subject') || '').slice(0, 250);\n  let message_id = suche(j, 'messageid');\n  if (!message_id) {\n    // Ersatz: stabil aus Absender, Datum, Betreff und Text (gleiche Mail -> gleiche ID)\n    const basis = `${absender}|${suche(j, 'date') || ''}|${betreff}|${text}`;\n    let h = 0;\n    for (let i = 0; i < basis.length; i++) h = (h * 31 + basis.charCodeAt(i)) >>> 0;\n    message_id = `ersatz-${absender}-${h.toString(16)}`;\n  }\n  out.push({ json: { message_id: message_id.slice(0, 250), absender, absender_name: name, betreff, text } });\n}\nreturn out;"
+      },
+      "id": "p2",
+      "name": "Mail aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "z4mfIXz1zd2ErPDp"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "p3",
+      "name": "Je Mail verarbeiten",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Neue Mail (bestellung@)": {
+      "main": [
+        [
+          {
+            "node": "Mail aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mail aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Je Mail verarbeiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "pinData": {},
+  "tags": []
+}

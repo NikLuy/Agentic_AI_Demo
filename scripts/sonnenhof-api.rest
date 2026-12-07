@@ -1,0 +1,174 @@
+###############################################################################
+# Sonnenhof Webshop-API – Testanfragen für VS Code «REST Client» (humao.rest-client)
+#
+# Bedienung: über jeder Anfrage erscheint «Send Request» – anklicken
+#            (oder Cursor in die Anfrage setzen und Ctrl+Alt+R).
+# API-Key:   wird aus der .env im Repo-Root gelesen (Variable API_KEY).
+###############################################################################
+
+@baseUrl = http://localhost:8080
+@apiKey = {{$dotenv API_KEY}}
+
+
+### ---------------------------------------------------------------------------
+### Allgemein (ohne API-Key)
+### ---------------------------------------------------------------------------
+
+### Übersicht aller Endpunkte
+GET {{baseUrl}}/
+
+### Statusprüfung
+GET {{baseUrl}}/health
+
+### Ohne API-Key → erwartet 401
+GET {{baseUrl}}/vorbestellungen
+
+
+### ---------------------------------------------------------------------------
+### Vorbestellungen lesen
+### ---------------------------------------------------------------------------
+
+### Alle Vorbestellungen
+GET {{baseUrl}}/vorbestellungen
+X-API-Key: {{apiKey}}
+
+### Nur Sonntag
+GET {{baseUrl}}/vorbestellungen?abholtag=Sonntag
+X-API-Key: {{apiKey}}
+
+### Grosse Bestellungen (ab 20 Stück)
+GET {{baseUrl}}/vorbestellungen?menge_min=20
+X-API-Key: {{apiKey}}
+
+### Kombiniert: Sonntag, Status neu, ab 10 Stück, max. 5 Resultate
+GET {{baseUrl}}/vorbestellungen?abholtag=Sonntag&status=neu&menge_min=10&limit=5
+X-API-Key: {{apiKey}}
+
+### Nach Filiale
+GET {{baseUrl}}/vorbestellungen?filiale=Sonnenhof Altstadt
+X-API-Key: {{apiKey}}
+
+### Einzelne Vorbestellung
+GET {{baseUrl}}/vorbestellungen/1002
+X-API-Key: {{apiKey}}
+
+### Nicht vorhanden → erwartet 404
+GET {{baseUrl}}/vorbestellungen/9999
+X-API-Key: {{apiKey}}
+
+
+### ---------------------------------------------------------------------------
+### Vorbestellung anlegen → ändern → löschen
+### (die ID der neuen Bestellung wird automatisch übernommen)
+### ---------------------------------------------------------------------------
+
+# @name neueBestellung
+POST {{baseUrl}}/vorbestellungen
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "kunde": "Frau Schneider",
+  "email": "schneider@example.ch",
+  "artikel": "Butterzopf 500 g",
+  "menge": 3,
+  "abholdatum": "2026-12-19",
+  "filiale": "Sonnenhof Seen",
+  "bemerkung": "Bitte in Papiertüte"
+}
+
+### Neue Bestellung abrufen
+GET {{baseUrl}}/vorbestellungen/{{neueBestellung.response.body.id}}
+X-API-Key: {{apiKey}}
+
+### Status setzen
+PATCH {{baseUrl}}/vorbestellungen/{{neueBestellung.response.body.id}}
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "status": "bestätigt"
+}
+
+### Menge und Abholdatum ändern (Wochentag wird neu berechnet)
+PATCH {{baseUrl}}/vorbestellungen/{{neueBestellung.response.body.id}}
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "menge": 25,
+  "abholdatum": "2026-12-20"
+}
+
+### Löschen
+DELETE {{baseUrl}}/vorbestellungen/{{neueBestellung.response.body.id}}
+X-API-Key: {{apiKey}}
+
+
+### ---------------------------------------------------------------------------
+### Fehlerfälle
+### ---------------------------------------------------------------------------
+
+### Pflichtfelder fehlen → 400
+POST {{baseUrl}}/vorbestellungen
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "kunde": "Unvollständig"
+}
+
+### Ungültiges Datum → 400
+POST {{baseUrl}}/vorbestellungen
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "kunde": "Test",
+  "artikel": "Gipfeli",
+  "menge": 5,
+  "abholdatum": "19.12.2026"
+}
+
+### Ungültiger Status → 400 (Liste der erlaubten Werte in der Antwort)
+PATCH {{baseUrl}}/vorbestellungen/1001
+X-API-Key: {{apiKey}}
+Content-Type: application/json
+
+{
+  "status": "erledigt"
+}
+
+
+### ---------------------------------------------------------------------------
+### Lieferanten & Rohstoffe
+### ---------------------------------------------------------------------------
+
+### Alle Lieferanten
+GET {{baseUrl}}/lieferanten
+X-API-Key: {{apiKey}}
+
+### Ein Lieferant
+GET {{baseUrl}}/lieferanten/1
+X-API-Key: {{apiKey}}
+
+### Alle Rohstoffe
+GET {{baseUrl}}/rohstoffe
+X-API-Key: {{apiKey}}
+
+### Rohstoffe unter Mindestbestand
+GET {{baseUrl}}/rohstoffe?unter_mindestbestand=true
+X-API-Key: {{apiKey}}
+
+### Rohstoffe eines Lieferanten
+GET {{baseUrl}}/rohstoffe?lieferant_id=4
+X-API-Key: {{apiKey}}
+
+
+### ---------------------------------------------------------------------------
+### Zurücksetzen (alle API-Daten auf Musterdaten!)
+### ---------------------------------------------------------------------------
+
+### Reset
+POST {{baseUrl}}/reset
+X-API-Key: {{apiKey}}

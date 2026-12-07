@@ -1,0 +1,165 @@
+{
+  "id": "mrjIddtPb8Ko3w2u",
+  "name": "Sonnenhof Vorbestellungen",
+  "active": false,
+  "nodes": [
+    {
+      "id": "a1",
+      "name": "Manueller Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2",
+      "name": "Testbestellungen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [\n  { json: { kunde: 'Frau Meier', artikel: 'Butterzopf', menge: 2, abholtag: 'Samstag' } },\n  { json: { kunde: 'Turnverein Seen', artikel: 'Gipfeli', menge: 40, abholtag: 'Sonntag' } },\n  { json: { kunde: 'Herr Keller', artikel: 'Dinkelbrot', menge: 1, abholtag: 'Freitag' } },\n  { json: { kunde: 'Familie Brunner', artikel: 'Sonntagszopf', menge: 12, abholtag: 'Sonntag' } },\n];"
+      }
+    },
+    {
+      "id": "a3",
+      "name": "Menge über Grenze? (So 10, sonst 20)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.menge }}",
+              "rightValue": "={{ $json.abholtag === 'Sonntag' ? 10 : 20 }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a4",
+      "name": "Status: Filialleitung prüft",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        -100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "status",
+              "value": "Filialleitung prüft",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a5",
+      "name": "Status: automatisch bestätigt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        680,
+        100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s2",
+              "name": "status",
+              "value": "automatisch bestätigt",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Manueller Start": {
+      "main": [
+        [
+          {
+            "node": "Testbestellungen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testbestellungen": {
+      "main": [
+        [
+          {
+            "node": "Menge über Grenze? (So 10, sonst 20)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Menge über Grenze? (So 10, sonst 20)": {
+      "main": [
+        [
+          {
+            "node": "Status: Filialleitung prüft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status: automatisch bestätigt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

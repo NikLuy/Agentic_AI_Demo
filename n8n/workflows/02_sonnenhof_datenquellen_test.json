@@ -1,0 +1,124 @@
+{
+  "id": "AXKeV19GdolaGGZc",
+  "name": "Sonnenhof Datenquellen Test",
+  "active": false,
+  "nodes": [
+    {
+      "id": "t1",
+      "name": "Manueller Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "m1",
+      "name": "Kommende Bestellungen (MySQL)",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        260,
+        -160
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, kunde, kundentyp, artikel, menge, total_chf, abholtag, abholdatum, filiale, status\nFROM v_bestellungen\nWHERE abholdatum >= CURDATE()\nORDER BY abholdatum, filiale;",
+        "options": {}
+      },
+      "credentials": {
+        "mySql": {
+          "id": "myuuUtaqSrvo2r1i",
+          "name": "Sonnenhof MySQL (lesen)"
+        }
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Online-Vorbestellungen (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "url": "http://sonnenhof-api:8080/vorbestellungen",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "d4yZ3ZSXhe6eca6y",
+          "name": "Sonnenhof Webshop-API"
+        }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Rohstoffe unter Mindestbestand (API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        160
+      ],
+      "parameters": {
+        "url": "http://sonnenhof-api:8080/rohstoffe",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "unter_mindestbestand",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "d4yZ3ZSXhe6eca6y",
+          "name": "Sonnenhof Webshop-API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manueller Start": {
+      "main": [
+        [
+          {
+            "node": "Kommende Bestellungen (MySQL)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Online-Vorbestellungen (API)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Rohstoffe unter Mindestbestand (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

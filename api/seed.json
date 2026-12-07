@@ -1,0 +1,31 @@
+{
+  "vorbestellungen": [
+    { "id": 1001, "kunde": "Frau Meier", "email": "meier@example.ch", "artikel": "Butterzopf 500 g", "menge": 2, "abholdatum": "2026-12-12", "abholtag": "Samstag", "filiale": "Sonnenhof Seen", "status": "neu", "bemerkung": null, "kanal": "Webshop", "erstellt_am": "2026-12-04T07:58:00Z" },
+    { "id": 1002, "kunde": "Turnverein Seen", "email": "kasse@tv-seen.example.ch", "artikel": "Gipfeli", "menge": 40, "abholdatum": "2026-12-13", "abholtag": "Sonntag", "filiale": "Sonnenhof Seen", "status": "neu", "bemerkung": "Chlausturnier, Abholung 7 Uhr", "kanal": "Webshop", "erstellt_am": "2026-12-03T19:15:00Z" },
+    { "id": 1003, "kunde": "Herr Keller", "email": "keller@example.ch", "artikel": "Dinkelbrot", "menge": 1, "abholdatum": "2026-12-11", "abholtag": "Freitag", "filiale": "Sonnenhof Altstadt", "status": "neu", "bemerkung": null, "kanal": "Webshop", "erstellt_am": "2026-12-04T16:22:00Z" },
+    { "id": 1004, "kunde": "Familie Brunner", "email": "brunner@example.ch", "artikel": "Sonntagszopf 1 kg", "menge": 12, "abholdatum": "2026-12-13", "abholtag": "Sonntag", "filiale": "Sonnenhof Oberwinterthur", "status": "neu", "bemerkung": "Familienfest", "kanal": "Webshop", "erstellt_am": "2026-12-05T06:45:00Z" },
+    { "id": 1005, "kunde": "Kita Sonnenschein", "email": "leitung@kita.example.ch", "artikel": "Bürli", "menge": 30, "abholdatum": "2026-12-14", "abholtag": "Montag", "filiale": "Sonnenhof Seen", "status": "neu", "bemerkung": "Mittagessen", "kanal": "Telefon", "erstellt_am": "2026-12-05T10:10:00Z" },
+    { "id": 1006, "kunde": "Frau Rossi", "email": "rossi@example.ch", "artikel": "Schwarzwäldertorte", "menge": 1, "abholdatum": "2026-12-19", "abholtag": "Samstag", "filiale": "Sonnenhof Altstadt", "status": "neu", "bemerkung": "Beschriftung: Alles Gute Lea", "kanal": "Webshop", "erstellt_am": "2026-12-05T14:20:00Z" },
+    { "id": 1007, "kunde": "Musikverein Harmonie", "email": "praesidium@mvh.example.ch", "artikel": "Gipfeli", "menge": 60, "abholdatum": "2026-12-20", "abholtag": "Sonntag", "filiale": "Sonnenhof Altstadt", "status": "neu", "bemerkung": "Weihnachtskonzert Apéro", "kanal": "E-Mail", "erstellt_am": "2026-12-05T12:05:00Z" },
+    { "id": 1008, "kunde": "Herr Nguyen", "email": "nguyen@example.ch", "artikel": "Lebkuchen", "menge": 5, "abholdatum": "2026-12-12", "abholtag": "Samstag", "filiale": "Sonnenhof Oberwinterthur", "status": "neu", "bemerkung": null, "kanal": "Webshop", "erstellt_am": "2026-12-05T11:30:00Z" },
+    { "id": 1009, "kunde": "Frau Baumann", "email": "baumann@example.ch", "artikel": "Grittibänz", "menge": 8, "abholdatum": "2026-12-06", "abholtag": "Sonntag", "filiale": "Sonnenhof Seen", "status": "neu", "bemerkung": "Für die Enkel", "kanal": "Webshop", "erstellt_am": "2026-12-05T15:40:00Z" },
+    { "id": 1010, "kunde": "Schreinerei Graf AG", "email": "office@graf.example.ch", "artikel": "Nussgipfel", "menge": 18, "abholdatum": "2026-12-18", "abholtag": "Freitag", "filiale": "Sonnenhof Altstadt", "status": "neu", "bemerkung": "Znüni", "kanal": "Webshop", "erstellt_am": "2026-12-05T08:00:00Z" }
+  ],
+  "lieferanten": [
+    { "id": 1, "name": "Mühle Tössegg", "kategorie": "Mehl", "kontakt": "Hans Frei", "email": "bestellung@muehle.example.ch", "telefon": "052 301 10 10", "lieferzeit_tage": 2 },
+    { "id": 2, "name": "Molkerei Thurtal", "kategorie": "Milchprodukte", "kontakt": "Sandra Kunz", "email": "order@molkerei.example.ch", "telefon": "052 302 20 20", "lieferzeit_tage": 1 },
+    { "id": 3, "name": "Eierhof Weinland", "kategorie": "Eier", "kontakt": "Beat Wyss", "email": "info@eierhof.example.ch", "telefon": "052 303 30 30", "lieferzeit_tage": 1 },
+    { "id": 4, "name": "Gewürz & Co. GmbH", "kategorie": "Zutaten", "kontakt": "Lina Ott", "email": "verkauf@gewuerz.example.ch", "telefon": "044 304 40 40", "lieferzeit_tage": 4 }
+  ],
+  "rohstoffe": [
+    { "id": 1, "name": "Weissmehl", "einheit": "kg", "bestand": 180, "mindestbestand": 150, "lieferant_id": 1, "preis_chf_pro_einheit": 1.15 },
+    { "id": 2, "name": "Dinkelmehl", "einheit": "kg", "bestand": 35, "mindestbestand": 50, "lieferant_id": 1, "preis_chf_pro_einheit": 1.90 },
+    { "id": 3, "name": "Ruchmehl", "einheit": "kg", "bestand": 90, "mindestbestand": 60, "lieferant_id": 1, "preis_chf_pro_einheit": 1.05 },
+    { "id": 4, "name": "Butter", "einheit": "kg", "bestand": 22, "mindestbestand": 30, "lieferant_id": 2, "preis_chf_pro_einheit": 13.50 },
+    { "id": 5, "name": "Vollmilch", "einheit": "l", "bestand": 60, "mindestbestand": 40, "lieferant_id": 2, "preis_chf_pro_einheit": 1.40 },
+    { "id": 6, "name": "Eier", "einheit": "Stk", "bestand": 240, "mindestbestand": 300, "lieferant_id": 3, "preis_chf_pro_einheit": 0.45 },
+    { "id": 7, "name": "Haselnüsse gemahlen", "einheit": "kg", "bestand": 8, "mindestbestand": 5, "lieferant_id": 4, "preis_chf_pro_einheit": 16.80 },
+    { "id": 8, "name": "Hefe", "einheit": "kg", "bestand": 4, "mindestbestand": 3, "lieferant_id": 4, "preis_chf_pro_einheit": 6.20 },
+    { "id": 9, "name": "Lebkuchengewürz", "einheit": "kg", "bestand": 1, "mindestbestand": 2, "lieferant_id": 4, "preis_chf_pro_einheit": 38.00 }
+  ]
+}
