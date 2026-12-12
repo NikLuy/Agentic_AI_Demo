@@ -1,0 +1,351 @@
+{
+  "id": "wtrWebsite000001",
+  "name": "Wetter-Website aktualisieren",
+  "active": false,
+  "nodes": [
+    {
+      "id": "t1",
+      "name": "Zeitplan (6, 12, 18 Uhr)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6,12,18 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "t2",
+      "name": "Manuell starten",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "t3",
+      "name": "Webhook: jetzt aktualisieren",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "5d0f3b5e-7a51-4c1e-9b8e-3c6f0a1d2e41",
+      "parameters": {
+        "path": "wetter-aktualisieren",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "n1",
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k1",
+              "name": "ort",
+              "value": "Zürich",
+              "type": "string"
+            },
+            {
+              "id": "k2",
+              "name": "latitude",
+              "value": 47.3769,
+              "type": "number"
+            },
+            {
+              "id": "k3",
+              "name": "longitude",
+              "value": 8.5417,
+              "type": "number"
+            },
+            {
+              "id": "k4",
+              "name": "wetter_api_url",
+              "value": "https://api.open-meteo.com/v1/forecast",
+              "type": "string"
+            },
+            {
+              "id": "k6",
+              "name": "claude_modell",
+              "value": "claude-opus-5-5",
+              "type": "string"
+            },
+            {
+              "id": "k7",
+              "name": "claude_systemprompt",
+              "value": "Du schreibst die Tageskommentare für eine kleine Wetter-Website.\n\nAufgabe: Schreibe für jeden Tag in den Wetterdaten genau einen kurzen, witzigen Kommentar.\n\nRegeln:\n- Ton: humorvoll, herzlich, familientauglich. Ironie ja, Spott über Personen oder Gruppen nein.\n- Sprache: Schweizer Hochdeutsch, also «ss» statt «ß». Keine Emojis.\n- Länge: höchstens 160 Zeichen pro Kommentar, ein bis zwei Sätze.\n- Bezieh dich konkret auf die Werte des Tages (Temperatur, Regen, Wind) – nicht auf andere Tage verwechseln.\n- Jeder Tag bekommt eine eigene Pointe; wiederhole keine Formulierung.\n- Erfinde keine Daten, Warnungen oder Ereignisse, die nicht in den Wetterdaten stehen.\n- Bei Sturm oder Gewitter darfst du witzig sein, aber die Gefahr nicht verharmlosen.\n- Gib als «datum» exakt das Datum aus den Wetterdaten zurück.",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Wetter holen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "url": "={{ $json.wetter_api_url }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "latitude",
+              "value": "={{ $json.latitude }}"
+            },
+            {
+              "name": "longitude",
+              "value": "={{ $json.longitude }}"
+            },
+            {
+              "name": "daily",
+              "value": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
+            },
+            {
+              "name": "timezone",
+              "value": "Europe/Zurich"
+            },
+            {
+              "name": "forecast_days",
+              "value": "3"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Wetter aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Wetterdaten (Open-Meteo-Format) in eine einfache Tagesliste umwandeln\n// und die Anfrage an Claude zusammenstellen.\nconst k = $('Konfiguration').first().json;\nconst d = $input.first().json.daily;\nif (!d || !Array.isArray(d.time) || d.time.length < 3) {\n  throw new Error('Die Wetter-API hat keine 3 Tage geliefert – Website wird NICHT aktualisiert.');\n}\n\n// WMO-Wettercodes -> [Text, Symbol, Kategorie]\nconst WMO = {\n  0: ['Sonnig', '☀️', 'sonnig'], 1: ['Überwiegend sonnig', '🌤️', 'sonnig'],\n  2: ['Teilweise bewölkt', '⛅', 'bewoelkt'], 3: ['Bedeckt', '☁️', 'bewoelkt'],\n  45: ['Nebel', '🌫️', 'nebel'], 48: ['Nebel mit Raureif', '🌫️', 'nebel'],\n  51: ['Leichter Nieselregen', '🌦️', 'regen'], 53: ['Nieselregen', '🌦️', 'regen'], 55: ['Starker Nieselregen', '🌧️', 'regen'],\n  56: ['Gefrierender Nieselregen', '🌧️', 'regen'], 57: ['Gefrierender Nieselregen', '🌧️', 'regen'],\n  61: ['Leichter Regen', '🌦️', 'regen'], 63: ['Regen', '🌧️', 'regen'], 65: ['Starker Regen', '🌧️', 'regen'],\n  66: ['Gefrierender Regen', '🌧️', 'regen'], 67: ['Gefrierender Regen', '🌧️', 'regen'],\n  71: ['Leichter Schneefall', '🌨️', 'schnee'], 73: ['Schneefall', '🌨️', 'schnee'], 75: ['Starker Schneefall', '❄️', 'schnee'],\n  77: ['Schneegriesel', '🌨️', 'schnee'],\n  80: ['Regenschauer', '🌦️', 'regen'], 81: ['Kräftige Regenschauer', '🌧️', 'regen'], 82: ['Heftige Regenschauer', '⛈️', 'regen'],\n  85: ['Schneeschauer', '🌨️', 'schnee'], 86: ['Kräftige Schneeschauer', '❄️', 'schnee'],\n  95: ['Gewitter', '⛈️', 'gewitter'], 96: ['Gewitter mit Hagel', '⛈️', 'gewitter'], 99: ['Gewitter mit Hagel', '⛈️', 'gewitter'],\n};\nconst WOCHENTAGE = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];\n\nconst tage = d.time.slice(0, 3).map((datum, i) => {\n  const [text, symbol, kat] = WMO[d.weather_code[i]] || ['Wetter unbekannt', '❔', 'bewoelkt'];\n  const wind = Number(d.wind_speed_10m_max[i]);\n  const tag = new Date(datum + 'T12:00:00Z');\n  return {\n    datum,\n    label: i === 0 ? 'Heute' : i === 1 ? 'Morgen' : WOCHENTAGE[tag.getUTCDay()],\n    wochentag: WOCHENTAGE[tag.getUTCDay()],\n    datum_kurz: `${datum.slice(8, 10)}.${datum.slice(5, 7)}.`,\n    beschreibung: text,\n    symbol,\n    kategorie: wind >= 60 ? 'sturm' : kat,\n    temp_max: Number(d.temperature_2m_max[i]),\n    temp_min: Number(d.temperature_2m_min[i]),\n    niederschlag_mm: Number(d.precipitation_sum[i]),\n    regen_wahrscheinlichkeit: Number(d.precipitation_probability_max[i]),\n    wind_kmh: wind,\n  };\n});\n\nconst claudeDaten = tage.map(t => ({\n  datum: t.datum, wochentag: t.wochentag, wetter: t.beschreibung,\n  temp_max_c: t.temp_max, temp_min_c: t.temp_min,\n  niederschlag_mm: t.niederschlag_mm, regen_wahrscheinlichkeit_prozent: t.regen_wahrscheinlichkeit, wind_max_kmh: t.wind_kmh,\n}));\n\nconst claude_request = {\n  model: k.claude_modell,\n  max_tokens: 4000,\n  // Bei einer Ablehnung durch die Sicherheitsfilter beantwortet automatisch ein Ersatzmodell\n  fallbacks: 'default',\n  output_config: {\n    effort: 'low',\n    format: {\n      type: 'json_schema',\n      schema: {\n        type: 'object',\n        properties: {\n          tage: {\n            type: 'array',\n            items: {\n              type: 'object',\n              properties: { datum: { type: 'string' }, kommentar: { type: 'string' } },\n              required: ['datum', 'kommentar'],\n              additionalProperties: false,\n            },\n          },\n        },\n        required: ['tage'],\n        additionalProperties: false,\n      },\n    },\n  },\n  system: k.claude_systemprompt,\n  messages: [{ role: 'user', content: `Ort: ${k.ort}\\n\\nWetterdaten:\\n${JSON.stringify(claudeDaten, null, 2)}` }],\n};\n\nconst quelle = 'Open-Meteo.com';\nreturn [{ json: { ort: k.ort, quelle, tage, claude_request } }];"
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Claude: witzige Kommentare",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claude_request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "wtrAnthropic0001",
+          "name": "Wetter Anthropic (Claude)"
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Seite bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        200
+      ],
+      "parameters": {
+        "jsCode": "// Claude-Antwort auswerten (mit Ersatztexten, falls die KI nicht antwortet)\n// und daraus index.html + wetter.json bauen.\nconst daten = $('Wetter aufbereiten').first().json;\nconst r = $input.first().json;\n\nconst ERSATZ = {\n  sonnig: 'Sonne satt – heute ist die Sonnencreme der heimliche Star des Tages.',\n  bewoelkt: 'Die Wolken halten heute Sitzung ab. Traktandum: Sonne vielleicht später.',\n  nebel: 'Nebel wie in einem Krimi – nur dass der Täter einfach der Herbst ist.',\n  regen: 'Regenschirm einpacken – er hat sich den Ausflug heute redlich verdient.',\n  schnee: 'Schnee in Sicht: Schlitten raus, Schneeschaufel leider auch.',\n  sturm: 'Stürmisch! Gut festhalten – Hut, Frisur und Pläne. Und bitte vorsichtig unterwegs sein.',\n  gewitter: 'Es donnert und blitzt – heute lieber drinnen bleiben und dem Himmel beim Applaudieren zuhören.',\n};\n\nlet kommentare = {};\nlet hinweis = null;\ntry {\n  if (r.error) throw new Error(typeof r.error === 'string' ? r.error : (r.error.message || JSON.stringify(r.error)));\n  if (r.stop_reason !== 'end_turn') throw new Error(`Claude stop_reason: ${r.stop_reason}`);\n  const text = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  for (const t of JSON.parse(text).tage || []) {\n    if (t && typeof t.datum === 'string' && typeof t.kommentar === 'string' && t.kommentar.trim()) {\n      kommentare[t.datum] = t.kommentar.trim().slice(0, 220);\n    }\n  }\n} catch (e) {\n  hinweis = String(e.message || e).slice(0, 300);\n  kommentare = {};\n}\n\nconst tage = daten.tage.map(t => ({\n  ...t,\n  kommentar: kommentare[t.datum] || ERSATZ[t.kategorie] || ERSATZ.bewoelkt,\n  kommentar_von: kommentare[t.datum] ? 'claude' : 'ersatztext',\n}));\nconst alleVonClaude = tage.every(t => t.kommentar_von === 'claude');\nif (!alleVonClaude && !hinweis) hinweis = 'Claude hat nicht für jeden Tag einen Kommentar geliefert.';\n\nconst jetzt = new Date();\nconst stand = new Intl.DateTimeFormat('de-CH', {\n  timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',\n}).format(jetzt);\n\nconst esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst zahl = x => Number(x).toLocaleString('de-CH', { maximumFractionDigits: 1 });\n\nconst karten = tage.map(t => `\n    <article class=\"tag tag--${esc(t.kategorie)}\">\n      <header><h2>${esc(t.label)}</h2><span class=\"datum\">${esc(t.wochentag)}, ${esc(t.datum_kurz)}</span></header>\n      <div class=\"symbol\" aria-hidden=\"true\">${t.symbol}</div>\n      <p class=\"beschreibung\">${esc(t.beschreibung)}</p>\n      <p class=\"temp\"><span class=\"max\">${zahl(Math.round(t.temp_max))}°</span><span class=\"min\">${zahl(Math.round(t.temp_min))}°</span></p>\n      <dl>\n        <div><dt>Niederschlag</dt><dd>${zahl(t.niederschlag_mm)} mm (${zahl(t.regen_wahrscheinlichkeit)} %)</dd></div>\n        <div><dt>Wind</dt><dd>bis ${zahl(Math.round(t.wind_kmh))} km/h</dd></div>\n      </dl>\n      <blockquote>${esc(t.kommentar)}</blockquote>\n    </article>`).join('');\n\nconst html = `<!DOCTYPE html>\n<html lang=\"de-CH\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Wetter ${esc(daten.ort)} – die nächsten 3 Tage</title>\n  <style>\n    :root { --text:#1d2433; --leise:#5b6578; --karte:#ffffffee; }\n    * { box-sizing: border-box; }\n    body { margin:0; font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif; color:var(--text);\n           background: linear-gradient(160deg, #cfe6ff 0%, #f4f8ff 55%, #fff6e5 100%); min-height:100vh; }\n    main { max-width: 1040px; margin: 0 auto; padding: 2.5rem 1.25rem 1.5rem; }\n    h1 { margin:0 0 .25rem; font-size: clamp(1.8rem, 4vw, 2.6rem); }\n    .untertitel { margin:0 0 2rem; color:var(--leise); }\n    .tage { display:grid; gap:1.25rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }\n    .tag { background:var(--karte); border-radius:18px; padding:1.4rem 1.4rem 1.2rem; box-shadow:0 10px 30px #1d243314;\n           border-top:6px solid #9bb4d6; display:flex; flex-direction:column; }\n    .tag--sonnig { border-top-color:#f5b82e; } .tag--regen { border-top-color:#3d7fd9; }\n    .tag--schnee { border-top-color:#9fd3f0; } .tag--sturm, .tag--gewitter { border-top-color:#6b4fbb; }\n    .tag--nebel { border-top-color:#a7adb8; }\n    .tag header { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; }\n    .tag h2 { margin:0; font-size:1.35rem; } .datum { color:var(--leise); font-size:.9rem; }\n    .symbol { font-size:3.4rem; line-height:1; margin:1rem 0 .4rem; }\n    .beschreibung { margin:0; font-weight:600; }\n    .temp { margin:.6rem 0 .8rem; display:flex; gap:.8rem; align-items:baseline; }\n    .max { font-size:2.2rem; font-weight:700; } .min { font-size:1.3rem; color:var(--leise); }\n    dl { margin:0 0 1rem; display:grid; gap:.3rem; font-size:.92rem; }\n    dl div { display:flex; justify-content:space-between; border-bottom:1px dashed #d5dbe6; padding-bottom:.25rem; }\n    dt { color:var(--leise); } dd { margin:0; }\n    blockquote { margin:auto 0 0; padding:.9rem 1rem; background:#f2f6fc; border-radius:12px; font-style:italic; line-height:1.45; }\n    footer { margin-top:2rem; color:var(--leise); font-size:.82rem; text-align:center; line-height:1.6; }\n  </style>\n</head>\n<body>\n  <main>\n    <h1>Wetter ${esc(daten.ort)}</h1>\n    <p class=\"untertitel\">Die nächsten drei Tage – mit einem Augenzwinkern.</p>\n    <section class=\"tage\">${karten}\n    </section>\n    <footer>\n      Stand: ${esc(stand)} Uhr · Wetterdaten: <a href=\"https://open-meteo.com/\">Open-Meteo.com</a> (CC BY 4.0)<br>\n      Kommentare: ${alleVonClaude ? 'KI-generiert (Claude) – nicht ganz ernst gemeint' : 'Standardtexte (KI-Kommentare gerade nicht verfügbar)'}\n    </footer>\n  </main>\n</body>\n</html>\n`;\n\nconst wetterJson = JSON.stringify({\n  ort: daten.ort, stand: jetzt.toISOString(), wetterquelle: daten.quelle,\n  kommentare_von: alleVonClaude ? 'claude' : 'ersatztext',\n  tage: tage.map(({ datum, wochentag, beschreibung, temp_max, temp_min, niederschlag_mm, regen_wahrscheinlichkeit, wind_kmh, kommentar }) =>\n    ({ datum, wochentag, beschreibung, temp_max, temp_min, niederschlag_mm, regen_wahrscheinlichkeit, wind_kmh, kommentar })),\n}, null, 2);\n\nconst meta = { kommentare_von: alleVonClaude ? 'claude' : 'ersatztext', claude_modell: r.model || null, hinweis };\nconst datei = (name, inhalt, mimeType) => ({\n  json: { dateiname: name, ...meta },\n  binary: { data: { data: Buffer.from(inhalt, 'utf8').toString('base64'), mimeType, fileName: name, fileExtension: name.split('.').pop() } },\n});\n\n// wetter.json zuerst, index.html zuletzt: die sichtbare Seite wird erst ersetzt, wenn die Daten oben sind\nreturn [datei('wetter.json', wetterJson, 'application/json'), datei('index.html', html, 'text/html')];"
+      }
+    },
+    {
+      "id": "n7",
+      "name": "Upload per FTP",
+      "type": "n8n-nodes-base.ftp",
+      "typeVersion": 1.1,
+      "position": [
+        1460,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "parameters": {
+        "protocol": "ftp",
+        "operation": "upload",
+        "path": "=/{{ $json.dateiname }}",
+        "binaryData": true,
+        "binaryPropertyName": "data"
+      },
+      "credentials": {
+        "ftp": {
+          "id": "wtrFtpWebhost001",
+          "name": "Wetter Webhost FTP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Zeitplan (6, 12, 18 Uhr)": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manuell starten": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: jetzt aktualisieren": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Wetter holen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wetter holen": {
+      "main": [
+        [
+          {
+            "node": "Wetter aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wetter aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Claude: witzige Kommentare",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: witzige Kommentare": {
+      "main": [
+        [
+          {
+            "node": "Seite bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Seite bauen": {
+      "main": [
+        [
+          {
+            "node": "Upload per FTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "executionOrder": "v1",
+    "timezone": "Europe/Zurich"
+  },
+  "pinData": {},
+  "tags": []
+}

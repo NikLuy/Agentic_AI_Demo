@@ -6,6 +6,10 @@
 #   3. http://localhost:5678 öffnen und lokales Owner-Konto anlegen
 #   4. docker compose --profile setup run --rm n8n-setup
 
+# Fester Projektname: hält die bestehenden Docker-Volumes (agenticai_*) und
+# Container auch nach dem Umzug in den Unterordner SzenarioSonnenhof.
+name: agenticai
+
 services:
   # ---------------------------------------------------------------------------
   # n8n Hauptinstanz + isolierter External Task Runner
@@ -42,6 +46,8 @@ services:
       - N8N_DIAGNOSTICS_ENABLED=false
     volumes:
       - n8n-data:/home/node/.n8n
+      # Referenzbilder der Trafostationen (Use Case Landschaftsbild), nur lesend
+      - ./trafo/stationen:/home/node/.n8n-files/trafo/stationen:ro
     depends_on:
       sonnenhof-db:
         condition: service_healthy

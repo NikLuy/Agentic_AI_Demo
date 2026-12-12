@@ -45,6 +45,11 @@ Alle Ports sind standardmässig an `127.0.0.1` gebunden, und die Container laufe
 
 ## Schnellstart (in 4 Schritten)
 
+Alle Befehle werden im Ordner `SzenarioSonnenhof` ausgeführt:
+```bash
+cd SzenarioSonnenhof
+```
+
 ### 1. Konfiguration anlegen
 
 **macOS / Linux / Git Bash:**
@@ -244,10 +249,8 @@ docker compose down -v
 ## Projektstruktur
 
 ```text
-.
+SzenarioSonnenhof/
 ├── .env.example                    # Vorlage für lokale Zugangsdaten & Konfiguration
-├── .gitattributes                  # Erzwingt LF-Zeilenenden für Docker-Kompatibilität unter Windows
-├── .gitignore                      # Schützt .env und lokale Hilfsdateien vor Git-Commits
 ├── docker-compose.yml              # Gesamter lokaler Stack (n8n, Runners, Setup, MySQL, API, Mail, Webmail)
 ├── api/
 │   ├── server.js                   # Webshop-REST-API (reines Node.js)
@@ -257,13 +260,16 @@ docker compose down -v
 │       ├── 01_schema.sql           # Tabellen & View v_bestellungen
 │       ├── 02_musterdaten.sql      # Stammdaten & Beispiel-Bestellungen
 │       ├── 03_benutzer.sh          # Legt n8n_lesen & n8n_schreiben an
-│       └── 04_rezepte_anfragen.sql # Tabellen rezepte & email_anfragen
+│       ├── 04_rezepte_anfragen.sql # Tabellen rezepte & email_anfragen
+│       └── 05_trafostationen.sql   # Demodaten Use Case «Trafostation ins Landschaftsbild»
 ├── n8n/
 │   ├── import.js                   # Importiert Credentials & Workflows in n8n
 │   └── workflows/                  # Exportierte & bereinigte n8n-Workflows (5 Dateien)
-└── scripts/
-    ├── testmails.py                # Sendet die 6 Test-Kundenmails an localhost:3025
-    └── sonnenhof-api.rest          # VS Code REST-Client Sammlung für localhost:8080
+├── scripts/
+│   ├── testmails.py                # Sendet die 6 Test-Kundenmails an localhost:3025
+│   └── sonnenhof-api.rest          # VS Code REST-Client Sammlung für localhost:8080
+└── trafo/
+    └── stationen/                  # Referenzbilder der Trafostationen (in n8n nur lesend eingebunden)
 ```
 
 ---

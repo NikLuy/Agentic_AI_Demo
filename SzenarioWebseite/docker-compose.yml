@@ -1,0 +1,104 @@
+# Szenario «Wetter-Website» – lokales Docker-Setup (2 Container)
+#
+#   n8n        holt das Wetter (Open-Meteo), lässt Claude pro Tag einen witzigen
+#              Kommentar schreiben, baut eine statische HTML-Seite und lädt sie per FTP hoch.
+#   webhoster  simulierter Webhoster: FTP-Zugang + Auslieferung der Website.
+#
+# Schnellstart:
+#   1. cp .env.example .env   (ANTHROPIC_API_KEY eintragen)
+#   2. docker compose up -d --build
+#   3. http://localhost:5680 öffnen und lokales Owner-Konto anlegen
+#   4. docker compose --profile setup run --rm n8n-setup
+#   5. Website: http://localhost:8090
+
+name: szenario-webseite
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    container_name: wetter-n8n
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5680}:5678"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Zurich
+      - TZ=Europe/Zurich
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:${N8N_PORT:-5680}/
+      - N8N_SECURE_COOKIE=false
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt – bitte .env aus .env.example anlegen}
+      # Code-Nodes laufen im n8n-Container selbst (kein separater Runner-Container)
+      - N8N_RUNNERS_ENABLED=true
+      - N8N_RUNNERS_MODE=internal
+      - N8N_DIAGNOSTICS_ENABLED=false
+    volumes:
+      - n8n-data:/home/node/.n8n
+    depends_on:
+      - webhoster
+    networks:
+      - webseite-net
+
+  # Einmaliges Setup (kein dauerhaft laufender Container):
+  #   docker compose --profile setup run --rm n8n-setup
+  n8n-setup:
+    profiles: ["setup"]
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["node", "/seed/import.js"]
+    environment:
+      - TZ=Europe/Zurich
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - FTP_PASSWORT=${FTP_PASSWORT:?FTP_PASSWORT fehlt}
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n:/seed:ro
+    networks:
+      - webseite-net
+
+  # Simulierter Webhoster: FTP (nur im Docker-Netz, für n8n) + Website auf Port 8090
+  webhoster:
+    build: ./webhoster
+    image: szenario-webseite/webhoster:lokal
+    container_name: wetter-webhoster
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    environment:
+      - FTP_USER=webseite
+      - FTP_PASSWORT=${FTP_PASSWORT:?FTP_PASSWORT fehlt}
+    volumes:
+      - web-root:/srv/web
+    ports:
+      - "127.0.0.1:8090:8080"
+    networks:
+      - webseite-net
+
+volumes:
+  n8n-data:
+  web-root:
+
+networks:
+  webseite-net:
+    driver: bridge
