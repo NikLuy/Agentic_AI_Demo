@@ -1,0 +1,277 @@
+{
+  "id": "wsnWfChat0000002",
+  "name": "Wissensdatenbank: KI-Chat",
+  "active": false,
+  "nodes": [
+    {
+      "id": "k1",
+      "name": "Wissens-Chat",
+      "webhookId": "4d9a2c70-6e1f-4b82-9c34-8a5f1d2e7b90",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "public": true,
+        "mode": "hostedChat",
+        "options": {
+          "title": "Wissensdatenbank – KI-Hilfe",
+          "subtitle": "Anleitungen, Markdown-Dokumente & Screenshots durchsuchen und am richtigen Ort öffnen",
+          "inputPlaceholder": "z. B. «Welche BIOS-Einstellungen brauche ich für GPU-Passthrough?»",
+          "initialMessages": "Grüezi! Ich durchsuche deine Anleitungen, Markdown-Dokumente und Screenshots.\n\nFrag mich z. B.:\n- «Welche Dokumente sind in der Wissensdatenbank abgelegt?»\n- «Welche BIOS-Einstellungen brauche ich für Proxmox GPU-Passthrough?»\n- «Welche Masse hat die Trafostation KABINE_2?»"
+        }
+      }
+    },
+    {
+      "id": "k2",
+      "name": "Dokumentenkatalog laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://wissen-ablage:8085/katalog",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    },
+    {
+      "id": "k3",
+      "name": "Wissenssuche (Qdrant)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "alwaysOutputData": true,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "wissensdatenbank"
+        },
+        "prompt": "={{ $('Wissens-Chat').first().json.chatInput }}",
+        "topK": 3,
+        "includeDocumentMetadata": true,
+        "options": {}
+      },
+      "credentials": {
+        "qdrantApi": {
+          "id": "wsnQdrantLocal01",
+          "name": "Wissen Qdrant"
+        }
+      }
+    },
+    {
+      "id": "k4",
+      "name": "LocalAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        480,
+        240
+      ],
+      "parameters": {
+        "model": "nomic-embed-text"
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "wsnOllamaLocal01",
+          "name": "Wissen LocalAI Ollama"
+        }
+      }
+    },
+    {
+      "id": "k5",
+      "name": "Kontext aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const frage = $('Wissens-Chat').first().json.chatInput || '';\nconst katalog = $('Dokumentenkatalog laden').first().json || { dokumente: [], kategorien: [] };\nconst treffer = $input.all().filter((x) => x.json && (x.json.document || x.json.pageContent));\n\nconst katalogText = (katalog.dokumente || []).length === 0\n  ? 'Noch keine Dokumente im Katalog.'\n  : (katalog.dokumente || []).map((d) =>\n      `- «${d.titel}» (Kategorie: ${d.kategorie}, Typ: ${d.typ.toUpperCase()}, ${d.seiten_anzahl} Seiten/Abschnitte, Schlagworte: ${(d.schlagworte || []).join(', ')}) -> Direktlink: ${d.oeffnen_url}`\n    ).join('\\n');\n\nconst fundstellenText = treffer.length === 0\n  ? 'Keine Vektor-Fundstellen gefunden.'\n  : treffer.map((t, idx) => {\n      const doc = t.json.document || t.json;\n      const score = typeof t.json.score === 'number' ? ` (Relevanz: ${t.json.score.toFixed(2)})` : '';\n      const meta = doc.metadata || {};\n      return [\n        `--- FUNDSTELLE ${idx + 1}${score} ---`,\n        doc.pageContent || '',\n        meta.oeffnen_url ? `EXAKTER_OEFFNEN_LINK: ${meta.oeffnen_url}` : '',\n        meta.bild_url ? `EXAKTER_SCREENSHOT_LINK: ${meta.bild_url}` : ''\n      ].filter(Boolean).join('\\n');\n    }).join('\\n\\n');\n\nconst ragPrompt = [\n  'Du bist der hilfreiche KI-Assistent der internen Wissensdatenbank. Antworte präzise, freundlich und auf Deutsch (Schweizer Schreibweise, kein «ß»).',\n  '',\n  'WICHTIGE REGELN:',\n  '1. Beantworte die Frage ausschliesslich anhand des untenstehenden Dokumentenkatalogs und der Fundstellen. Erfinde keine Fakten und niemals eigene URLs.',\n  '2. Füge bei jeder genutzten Fundstelle IMMER den exakten `EXAKTER_OEFFNEN_LINK` als anklickbaren Markdown-Link ein, zum Beispiel:',\n  '   [📄 Anleitung am richtigen Ort öffnen](EXAKTER_OEFFNEN_LINK)',\n  '   (Verändere die URL inkl. `#page=N` oder `#anker` um kein einziges Zeichen!)',\n  '3. Wenn eine relevante Fundstelle einen `EXAKTER_SCREENSHOT_LINK` hat (und dieser zur Frage passt), binde den Screenshot direkt als Markdown-Bild in deine Antwort ein:',\n  '   ![Screenshot aus der Anleitung](EXAKTER_SCREENSHOT_LINK)',\n  '',\n  '=== VERFÜGBARE DOKUMENTE IM KATALOG ===',\n  katalogText,\n  '',\n  '=== GEFUNDENE TEXT- & SCREENSHOT-STELLEN ===',\n  fundstellenText,\n  '',\n  '=== FRAGE ===',\n  frage\n].join('\\n');\n\nreturn [{ json: { frage, ragPrompt } }];"
+      }
+    },
+    {
+      "id": "k6",
+      "name": "Wissens-Assistent",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        1020,
+        0
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.ragPrompt }}",
+        "hasOutputParser": false,
+        "messages": {
+          "messageValues": []
+        }
+      }
+    },
+    {
+      "id": "k7",
+      "name": "LocalAI Gemma 3 4B (Standard)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        240
+      ],
+      "parameters": {
+        "model": "gemma3:4b",
+        "options": {
+          "temperature": 0.2,
+          "numCtx": 4096
+        }
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "wsnOllamaLocal01",
+          "name": "Wissen LocalAI Ollama"
+        }
+      }
+    },
+    {
+      "id": "k8",
+      "name": "Claude Haiku (optional umstecken)",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.6,
+      "position": [
+        1220,
+        240
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-haiku-5-5"
+        },
+        "options": {
+          "temperature": 0.2,
+          "maxTokensToSample": 1500
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "tm4Yc4oJCIs8hfkK",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "id": "k9",
+      "name": "Chat-Antwort ausgeben",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first().json;\nlet text = String(raw.text || raw.output || JSON.stringify(raw));\n// Sicherstellen, dass Bild-URLs immer als Inline-Bild (![...](...)) im Chat angezeigt werden\ntext = text.replace(/(?<!!)\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+\\.(?:jpg|jpeg|png|webp|gif))\\)/gi, '![$1]($2)');\nreturn [{ json: { output: text } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Wissens-Chat": {
+      "main": [
+        [
+          {
+            "node": "Dokumentenkatalog laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumentenkatalog laden": {
+      "main": [
+        [
+          {
+            "node": "Wissenssuche (Qdrant)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LocalAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Wissenssuche (Qdrant)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wissenssuche (Qdrant)": {
+      "main": [
+        [
+          {
+            "node": "Kontext aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontext aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Wissens-Assistent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LocalAI Gemma 3 4B (Standard)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Wissens-Assistent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wissens-Assistent": {
+      "main": [
+        [
+          {
+            "node": "Chat-Antwort ausgeben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

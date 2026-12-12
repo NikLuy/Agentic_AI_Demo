@@ -1,0 +1,143 @@
+# Erweiterungs-Stack für bestehenden Proxmox-n8n-Server (z. B. 192.168.1.240)
+#
+# Hängt Qdrant, FileBrowser und den PDF-/Ablage-Dienst direkt ins bestehende
+# Docker-Netz `n8n_n8n-internal`, sodass dein laufendes n8n ohne zweiten
+# n8n-Container direkt auf `http://wissen-qdrant:6333` und `http://wissen-ablage:8085`
+# zugreifen kann.
+#
+# Start auf dem n8n-Server:
+#   cp .env.example .env        # SERVER_IP=192.168.1.240 setzen
+#   docker compose -f docker-compose.proxmox.yml up -d --build
+
+name: wissensdatenbank
+
+services:
+  wissen-init:
+    image: alpine:3.21
+    container_name: wissen-init
+    user: "0:0"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    command: ["sh", "-c", "chown -R 1000:1000 /data /fb-db /qdrant"]
+    volumes:
+      - wissen-files:/data
+      - wissen-fb-db:/fb-db
+      - wissen-qdrant-data:/qdrant
+    restart: "no"
+
+  wissen-qdrant:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    image: qdrant/qdrant:v1.13.6
+    container_name: wissen-qdrant
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      - QDRANT__TELEMETRY_DISABLED=true
+      - QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots
+      - QDRANT__STORAGE__TEMP_PATH=/tmp
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    volumes:
+      - wissen-qdrant-data:/qdrant/storage
+    ports:
+      - "${QDRANT_PORT:-6333}:6333"
+    networks:
+      - n8n-internal
+
+  wissen-ablage:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    build: ./ablage
+    image: szenario-wissensdatenbank/ablage:lokal
+    container_name: wissen-ablage
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      - PORT=8085
+      - DATA_DIR=/data/wissen
+      - API_KEY=${WISSEN_API_KEY:?WISSEN_API_KEY fehlt}
+      - PUBLIC_BASE_URL=http://${SERVER_IP:-192.168.1.240}:${ABLAGE_PORT:-8085}
+      - TZ=${TZ:-Europe/Zurich}
+    volumes:
+      - wissen-files:/data/wissen
+    ports:
+      - "${ABLAGE_PORT:-8085}:8085"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - n8n-internal
+
+  wissen-filebrowser:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    image: filebrowser/filebrowser:v2.32.0
+    container_name: wissen-filebrowser
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 96m
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -f /database/filebrowser.db ]; then
+          /filebrowser config init -d /database/filebrowser.db --address 0.0.0.0 --port 8080 --root /srv --locale de
+          /filebrowser users add "$$FB_USER" "$$FB_PASS" --perm.admin --locale de -d /database/filebrowser.db
+        fi
+        exec /filebrowser -d /database/filebrowser.db --address 0.0.0.0 --port 8080 --root /srv
+    environment:
+      - FB_USER=${FILEBROWSER_USER:-admin}
+      - FB_PASS=${FILEBROWSER_PASSWORT:?FILEBROWSER_PASSWORT fehlt}
+      - TZ=${TZ:-Europe/Zurich}
+    volumes:
+      - wissen-files:/srv
+      - wissen-fb-db:/database
+    ports:
+      - "${FILEBROWSER_PORT:-8084}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    networks:
+      - n8n-internal
+
+volumes:
+  wissen-files:
+  wissen-fb-db:
+  wissen-qdrant-data:
+
+networks:
+  n8n-internal:
+    external: true
+    name: n8n_n8n-internal

@@ -1,0 +1,133 @@
+{
+  "id": "wsnWfMcp00000003",
+  "name": "Wissensdatenbank: MCP-Server",
+  "active": false,
+  "nodes": [
+    {
+      "id": "m1",
+      "name": "Wissensdatenbank MCP",
+      "webhookId": "3e8b1f40-5c2a-4d93-8b17-6f4c9a0e2d80",
+      "type": "@n8n/n8n-nodes-langchain.mcpTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "authentication": "none",
+        "path": "wissensdatenbank-mcp",
+        "instructions": "Lokale Wissensdatenbank für PDF-Anleitungen (mit Screenshots), Markdown-Dokumente und Einzelbilder. Nutze `wissenssuche` für inhaltliche Fragen und gib immer den exakten `DIREKTLINK_ZUM_OEFFNEN` (#page=N bzw. #anker) sowie vorhandene `SCREENSHOT_URL`s in deiner Antwort an. Nutze `dokumentenkatalog` für eine Übersicht aller Dokumente und Kategorien."
+      }
+    },
+    {
+      "id": "m2",
+      "name": "Wissenssuche (Qdrant)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        120,
+        240
+      ],
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "wissenssuche",
+        "toolDescription": "Semantische Suche in der Wissensdatenbank (PDF-Seiten, Markdown-Abschnitte und Screenshot-Beschreibungen). Liefert Text, exakten Direktlink (#page=N oder #anker) und Screenshot-URL.",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "wissensdatenbank"
+        },
+        "topK": 5,
+        "includeDocumentMetadata": true,
+        "options": {}
+      },
+      "credentials": {
+        "qdrantApi": {
+          "id": "wsnQdrantLocal01",
+          "name": "Wissen Qdrant"
+        }
+      }
+    },
+    {
+      "id": "m3",
+      "name": "LocalAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        120,
+        440
+      ],
+      "parameters": {
+        "model": "nomic-embed-text"
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "wsnOllamaLocal01",
+          "name": "Wissen LocalAI Ollama"
+        }
+      }
+    },
+    {
+      "id": "m4",
+      "name": "Dokumentenkatalog",
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        240
+      ],
+      "parameters": {
+        "toolDescription": "Listet alle Dokumente, Kategorien, Schlagworte und Direktlinks der Wissensdatenbank auf.",
+        "method": "GET",
+        "url": "http://wissen-ablage:8085/katalog",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Wissenssuche (Qdrant)": {
+      "ai_tool": [
+        [
+          {
+            "node": "Wissensdatenbank MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LocalAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Wissenssuche (Qdrant)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumentenkatalog": {
+      "ai_tool": [
+        [
+          {
+            "node": "Wissensdatenbank MCP",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,625 @@
+{
+  "id": "wsnWfUpload00001",
+  "name": "Wissensdatenbank: Dokument hochladen & strukturieren",
+  "active": false,
+  "nodes": [
+    {
+      "id": "u1",
+      "name": "Dokument hochladen",
+      "webhookId": "7a1d4f20-8b3e-4c11-9d25-6f8a0e1b3c50",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "none",
+        "formTitle": "Wissensdatenbank – Dokument & Screenshots ablegen",
+        "formDescription": "PDF-Anleitungen (mit Screenshots), Markdown-Dateien (.md) oder einzelne Screenshots hochladen. Die lokale KI analysiert Text und Bilder, ordnet das Dokument strukturiert ein und macht es im KI-Chat inkl. Seitensprung (#page=N) auffindbar.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Datei",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf,.md,.txt,.png,.jpg,.jpeg,.webp",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Kategorie (optional)",
+              "fieldType": "text",
+              "placeholder": "z. B. Proxmox, Netzbau, n8n – leer lassen = KI wählt automatisch",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Hinweis (optional)",
+              "fieldType": "textarea",
+              "placeholder": "Optionaler Kontext zum Dokument oder Einsatzgebiet",
+              "requiredField": false
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "path": "wissen-upload",
+          "buttonLabel": "Hochladen & strukturieren",
+          "appendAttribution": false,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "={{ $json.meldung }}"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "u2",
+      "name": "API-Upload (Webhook)",
+      "webhookId": "9c2e5a31-4f8b-4d20-8e14-3a7c9b2d1f60",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wissen-upload-api",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "u3",
+      "name": "Datei einlesen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $input.first();\nconst binKeys = Object.keys(item.binary || {});\n\nif (binKeys.length > 0) {\n  const key = binKeys[0];\n  const meta = item.binary[key];\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  return [{\n    json: {\n      dateiname: meta.fileName || 'dokument',\n      mimeType: meta.mimeType || 'application/octet-stream',\n      datenBase64: buf.toString('base64'),\n      kategorieVorgabe: String(item.json['Kategorie (optional)'] || '').trim(),\n      hinweis: String(item.json['Hinweis (optional)'] || '').trim(),\n    }\n  }];\n}\n\nconst body = item.json.body || item.json;\nif (!body.datenBase64 || !body.dateiname) {\n  throw new Error('Keine Datei empfangen (weder Formular-Datei noch JSON mit dateiname + datenBase64).');\n}\n\nreturn [{\n  json: {\n    dateiname: String(body.dateiname),\n    mimeType: String(body.mimeType || 'application/octet-stream'),\n    datenBase64: String(body.datenBase64),\n    kategorieVorgabe: String(body.kategorie || '').trim(),\n    hinweis: String(body.hinweis || '').trim(),\n  }\n}];"
+      }
+    },
+    {
+      "id": "u4",
+      "name": "Bestehende Kategorien laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://wissen-ablage:8085/katalog",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    },
+    {
+      "id": "u5",
+      "name": "Datei zerlegen (Poppler / Markdown)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://wissen-ablage:8085/aufbereiten",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { dateiname: $('Datei einlesen').first().json.dateiname, mimeType: $('Datei einlesen').first().json.mimeType, datenBase64: $('Datei einlesen').first().json.datenBase64 } }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    },
+    {
+      "id": "u6",
+      "name": "Screenshots für Vision prüfen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const dok = $input.first().json;\nconst mitBild = (dok.elemente || []).filter((e) => Boolean(e.bildBase64));\n\nif (mitBild.length === 0) {\n  return [{ json: { hatVision: false } }];\n}\n\nreturn mitBild.map((e) => ({\n  json: {\n    hatVision: true,\n    nr: e.nr,\n    titel: e.titel,\n    seitenText: String(e.text || '').slice(0, 400),\n    bildBase64: e.bildBase64,\n  }\n}));"
+      }
+    },
+    {
+      "id": "u7",
+      "name": "Hat Screenshots?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-vision-1",
+              "leftValue": "={{ $json.hatVision }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "u8",
+      "name": "gemma3:4b Screenshot beschreiben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://192.168.1.182:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gemma3:4b', stream: false, options: { temperature: 0.1 }, messages: [ { role: 'user', content: 'Beschreibe diesen Screenshot aus einer technischen Anleitung präzise auf Deutsch (Schweizer Schreibweise, kein ß) in 3 bis 5 Sätzen. Nenne sichtbare Fenstertitel, Menüpfade, Einstellungen, Buttons, Werte oder Meldungen wörtlich, damit man im KI-Chat danach suchen kann.' + ($json.seitenText ? '\\nBegleittext auf dieser Seite: ' + $json.seitenText : ''), images: [$json.bildBase64] } ] } }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "u9",
+      "name": "Metadaten-Prompt bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const zerlegt = $('Datei zerlegen (Poppler / Markdown)').first().json;\nconst eingabe = $('Datei einlesen').first().json;\nconst vorhKategorien = ($('Bestehende Kategorien laden').first().json.kategorien || []);\nconst visionInputs = $('Screenshots für Vision prüfen').all().filter((x) => x.json.hatVision);\nconst responses = $input.all();\n\nconst beschreibungProNr = {};\nif (visionInputs.length > 0) {\n  for (let i = 0; i < visionInputs.length; i++) {\n    const nr = visionInputs[i].json.nr;\n    const msg = responses[i]?.json?.message?.content || '';\n    if (msg) beschreibungProNr[nr] = msg.trim();\n  }\n}\n\nconst elemente = (zerlegt.elemente || []).map((e) => ({\n  nr: e.nr,\n  typ: e.typ,\n  titel: e.titel,\n  anker: e.anker,\n  text: e.text,\n  hatBild: e.hatBild,\n  bildDateiname: e.bildDateiname,\n  bildBeschreibung: beschreibungProNr[e.nr] || '',\n}));\n\nconst auszug = elemente\n  .slice(0, 6)\n  .map((e) => `[${e.titel}] ${String(e.text || '').slice(0, 350)}${e.bildBeschreibung ? ' | Screenshot: ' + e.bildBeschreibung.slice(0, 300) : ''}`)\n  .join('\\n')\n  .slice(0, 2600);\n\nconst katHinweis = vorhKategorien.length > 0\n  ? `Bestehende Kategorien (wenn passend wiederverwenden): ${vorhKategorien.join(', ')}.`\n  : 'Wähle eine kurze, klare Hauptkategorie (z. B. Proxmox, n8n & Automatisierung, Netzwerk, Betriebsanleitungen).';\n\nconst prompt = [\n  'Analysiere dieses Dokument für eine strukturierte Wissensdatenbank. Antworte AUSSCHLIESSLICH als gültiges JSON-Objekt mit genau diesen Schlüsseln:',\n  '{\"titel\": \"Klarer Dokumenttitel\", \"kategorie\": \"Kategoriename\", \"zusammenfassung\": \"2-3 Sätze auf Deutsch ohne ß\", \"schlagworte\": [\"Tag1\", \"Tag2\", \"Tag3\", \"Tag4\"]}',\n  katHinweis,\n  eingabe.kategorieVorgabe ? `WICHTIG: Verwende exakt diese Kategorie: ${eingabe.kategorieVorgabe}` : '',\n  eingabe.hinweis ? `Zusatzhinweis vom Upload: ${eingabe.hinweis}` : '',\n  `Dateiname: ${zerlegt.originalName} (Typ: ${zerlegt.typ}, Elemente: ${zerlegt.seitenGesamt})`,\n  `Inhaltsauszug:\\n${auszug}`\n].filter(Boolean).join('\\n\\n');\n\nreturn [{\n  json: {\n    uploadId: zerlegt.uploadId,\n    kategorieVorgabe: eingabe.kategorieVorgabe,\n    originalName: zerlegt.originalName,\n    elemente,\n    ollamaPayload: {\n      model: 'gemma3:4b',\n      stream: false,\n      format: 'json',\n      options: { temperature: 0.1 },\n      messages: [{ role: 'user', content: prompt }]\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "u10",
+      "name": "gemma3:4b Struktur & Kategorie",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1940,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://192.168.1.182:11434/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.ollamaPayload }}",
+        "options": {
+          "timeout": 120000
+        }
+      }
+    },
+    {
+      "id": "u11",
+      "name": "Ablage-Daten zusammenführen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2180,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const vorb = $('Metadaten-Prompt bauen').first().json;\nconst raw = ($input.first().json?.message?.content || '{}').trim();\nlet ki = {};\ntry {\n  const cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\n  ki = JSON.parse(cleaned);\n} catch {\n  ki = {};\n}\n\nconst kategorie = vorb.kategorieVorgabe || String(ki.kategorie || 'Allgemein').trim() || 'Allgemein';\nconst titel = String(ki.titel || vorb.originalName).trim();\nconst zusammenfassung = String(ki.zusammenfassung || '').trim();\nconst schlagworte = Array.isArray(ki.schlagworte) ? ki.schlagworte : [];\n\nreturn [{\n  json: {\n    uploadId: vorb.uploadId,\n    kategorie,\n    titel,\n    zusammenfassung,\n    schlagworte,\n    elemente: vorb.elemente,\n  }\n}];"
+      }
+    },
+    {
+      "id": "u12",
+      "name": "Strukturiert ablegen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://wissen-ablage:8085/ablegen",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    },
+    {
+      "id": "u13",
+      "name": "Chunks entpacken",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const res = $input.first().json;\nconst chunks = res.chunks || [];\nif (chunks.length === 0) {\n  return [{\n    json: {\n      chunkText: `DOKUMENT: ${res.dokument.titel}\\nKATEGORIE: ${res.dokument.kategorie}\\nDIREKTLINK_ZUM_OEFFNEN: ${res.dokument.oeffnen_url}\\n${res.dokument.zusammenfassung}`,\n      dok_id: res.dokument.id,\n      titel: res.dokument.titel,\n      kategorie: res.dokument.kategorie,\n      typ: res.dokument.typ,\n      seite_oder_abschnitt: 'Übersicht',\n      oeffnen_url: res.dokument.oeffnen_url,\n      bild_url: '',\n      schlagworte: (res.dokument.schlagworte || []).join(', ')\n    }\n  }];\n}\nreturn chunks.map((c) => ({\n  json: {\n    chunkText: c.chunkText,\n    ...c.metadata,\n  }\n}));"
+      }
+    },
+    {
+      "id": "u14",
+      "name": "In Qdrant indexieren",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        2900,
+        100
+      ],
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "wissensdatenbank"
+        },
+        "embeddingBatchSize": 50,
+        "options": {}
+      },
+      "credentials": {
+        "qdrantApi": {
+          "id": "wsnQdrantLocal01",
+          "name": "Wissen Qdrant"
+        }
+      }
+    },
+    {
+      "id": "u15",
+      "name": "LocalAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        2860,
+        340
+      ],
+      "parameters": {
+        "model": "nomic-embed-text"
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "wsnOllamaLocal01",
+          "name": "Wissen LocalAI Ollama"
+        }
+      }
+    },
+    {
+      "id": "u16",
+      "name": "Dokument-Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        3040,
+        340
+      ],
+      "parameters": {
+        "dataType": "json",
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.chunkText }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "dok_id",
+                "value": "={{ $json.dok_id }}"
+              },
+              {
+                "name": "titel",
+                "value": "={{ $json.titel }}"
+              },
+              {
+                "name": "kategorie",
+                "value": "={{ $json.kategorie }}"
+              },
+              {
+                "name": "typ",
+                "value": "={{ $json.typ }}"
+              },
+              {
+                "name": "fundstelle",
+                "value": "={{ $json.seite_oder_abschnitt }}"
+              },
+              {
+                "name": "oeffnen_url",
+                "value": "={{ $json.oeffnen_url }}"
+              },
+              {
+                "name": "bild_url",
+                "value": "={{ $json.bild_url }}"
+              },
+              {
+                "name": "schlagworte",
+                "value": "={{ $json.schlagworte }}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "u17",
+      "name": "Abschnitts-Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        3040,
+        520
+      ],
+      "parameters": {
+        "chunkSize": 2600,
+        "chunkOverlap": 200,
+        "options": {}
+      }
+    },
+    {
+      "id": "u18",
+      "name": "Ergebnis zusammenfassen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3280,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const dok = $('Strukturiert ablegen').first().json.dokument;\nconst tags = (dok.schlagworte || []).join(', ') || '–';\nconst meldung = `Erfolgreich abgelegt: «${dok.titel}» | Ordner: ${dok.kategorie}/${dok.ordner_relativ.split('/')[1]} | Schlagworte: ${tags} | Indexiert: ${dok.seiten_anzahl} Seiten/Abschnitte (${dok.chunks_anzahl} Vektor-Blöcke). Direkt öffnen: ${dok.oeffnen_url}`;\n\nreturn [{\n  json: {\n    status: 'ok',\n    meldung,\n    dokument: dok,\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Dokument hochladen": {
+      "main": [
+        [
+          {
+            "node": "Datei einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API-Upload (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Datei einlesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datei einlesen": {
+      "main": [
+        [
+          {
+            "node": "Bestehende Kategorien laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bestehende Kategorien laden": {
+      "main": [
+        [
+          {
+            "node": "Datei zerlegen (Poppler / Markdown)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datei zerlegen (Poppler / Markdown)": {
+      "main": [
+        [
+          {
+            "node": "Screenshots für Vision prüfen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screenshots für Vision prüfen": {
+      "main": [
+        [
+          {
+            "node": "Hat Screenshots?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hat Screenshots?": {
+      "main": [
+        [
+          {
+            "node": "gemma3:4b Screenshot beschreiben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Metadaten-Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gemma3:4b Screenshot beschreiben": {
+      "main": [
+        [
+          {
+            "node": "Metadaten-Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Metadaten-Prompt bauen": {
+      "main": [
+        [
+          {
+            "node": "gemma3:4b Struktur & Kategorie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gemma3:4b Struktur & Kategorie": {
+      "main": [
+        [
+          {
+            "node": "Ablage-Daten zusammenführen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ablage-Daten zusammenführen": {
+      "main": [
+        [
+          {
+            "node": "Strukturiert ablegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strukturiert ablegen": {
+      "main": [
+        [
+          {
+            "node": "Chunks entpacken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunks entpacken": {
+      "main": [
+        [
+          {
+            "node": "In Qdrant indexieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LocalAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "In Qdrant indexieren",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokument-Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "In Qdrant indexieren",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abschnitts-Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Dokument-Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "In Qdrant indexieren": {
+      "main": [
+        [
+          {
+            "node": "Ergebnis zusammenfassen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

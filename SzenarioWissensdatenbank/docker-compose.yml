@@ -1,0 +1,206 @@
+# Szenario «Wissensdatenbank» – lokaler Komplett-Stack (4 Container)
+#
+#   n8n                Upload-Formular, KI-Chat (mit Inline-Screenshots & PDF #page=N) + MCP-Server
+#   wissen-qdrant      Offizielle Qdrant-Vektordatenbank für semantische Suche
+#   wissen-ablage      PDF-/Markdown-/Bild-Aufbereitung (Poppler) & Auslieferung (#page=N / #anker)
+#   wissen-filebrowser Offizieller FileBrowser für die sauber strukturierte Ordnerablage
+#
+# Hinweis: Für die Installation auf einem bestehenden Proxmox-n8n-Server (ohne zweiten n8n-Container)
+#          wird stattdessen `docker-compose.proxmox.yml` verwendet!
+
+name: szenario-wissensdatenbank
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    container_name: wissen-n8n
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5682}:5678"
+    environment:
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE:-Europe/Zurich}
+      - TZ=${TZ:-Europe/Zurich}
+      - N8N_HOST=${SERVER_IP:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://${SERVER_IP:-localhost}:${N8N_PORT:-5682}/
+      - N8N_SECURE_COOKIE=false
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt – bitte .env aus .env.example anlegen}
+      - N8N_RUNNERS_MODE=internal
+      - N8N_DIAGNOSTICS_ENABLED=false
+    volumes:
+      - n8n-data:/home/node/.n8n
+    depends_on:
+      wissen-ablage:
+        condition: service_healthy
+      wissen-qdrant:
+        condition: service_started
+    networks:
+      - wissen-net
+
+  # Einmaliges Setup: Credentials & Workflows importieren
+  #   docker compose --profile setup run --rm n8n-setup
+  n8n-setup:
+    profiles: ["setup"]
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["node", "/seed/import.js"]
+    environment:
+      - TZ=${TZ:-Europe/Zurich}
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt}
+      - WISSEN_API_KEY=${WISSEN_API_KEY:?WISSEN_API_KEY fehlt}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://192.168.1.182:11434}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n:/seed:ro
+    networks:
+      - wissen-net
+
+  wissen-init:
+    image: alpine:3.21
+    container_name: wissen-init
+    user: "0:0"
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    command: ["sh", "-c", "chown -R 1000:1000 /data /fb-db /qdrant"]
+    volumes:
+      - wissen-files:/data
+      - wissen-fb-db:/fb-db
+      - wissen-qdrant-data:/qdrant
+    restart: "no"
+
+  wissen-qdrant:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    image: qdrant/qdrant:v1.13.6
+    container_name: wissen-qdrant
+    restart: unless-stopped
+    user: "1000:1000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      - QDRANT__TELEMETRY_DISABLED=true
+      - QDRANT__STORAGE__SNAPSHOTS_PATH=/qdrant/storage/snapshots
+      - QDRANT__STORAGE__TEMP_PATH=/tmp
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    volumes:
+      - wissen-qdrant-data:/qdrant/storage
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+    networks:
+      - wissen-net
+
+  wissen-ablage:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    build: ./ablage
+    image: szenario-wissensdatenbank/ablage:lokal
+    container_name: wissen-ablage
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    environment:
+      - PORT=8085
+      - DATA_DIR=/data/wissen
+      - API_KEY=${WISSEN_API_KEY:?WISSEN_API_KEY fehlt}
+      - PUBLIC_BASE_URL=http://${SERVER_IP:-localhost}:${ABLAGE_PORT:-8085}
+      - TZ=${TZ:-Europe/Zurich}
+    volumes:
+      - wissen-files:/data/wissen
+    ports:
+      - "127.0.0.1:${ABLAGE_PORT:-8085}:8085"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - wissen-net
+
+  wissen-filebrowser:
+    depends_on:
+      wissen-init:
+        condition: service_completed_successfully
+    image: filebrowser/filebrowser:v2.32.0
+    container_name: wissen-filebrowser
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 96m
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ ! -f /database/filebrowser.db ]; then
+          /filebrowser config init -d /database/filebrowser.db --address 0.0.0.0 --port 8080 --root /srv --locale de
+          /filebrowser users add "$$FB_USER" "$$FB_PASS" --perm.admin --locale de -d /database/filebrowser.db
+        fi
+        exec /filebrowser -d /database/filebrowser.db --address 0.0.0.0 --port 8080 --root /srv
+    environment:
+      - FB_USER=${FILEBROWSER_USER:-admin}
+      - FB_PASS=${FILEBROWSER_PASSWORT:?FILEBROWSER_PASSWORT fehlt}
+      - TZ=${TZ:-Europe/Zurich}
+    volumes:
+      - wissen-files:/srv
+      - wissen-fb-db:/database
+    ports:
+      - "127.0.0.1:${FILEBROWSER_PORT:-8084}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    networks:
+      - wissen-net
+
+volumes:
+  n8n-data:
+  wissen-files:
+  wissen-fb-db:
+  wissen-qdrant-data:
+
+networks:
+  wissen-net:
+    driver: bridge
