@@ -6,8 +6,8 @@
 # API-Key:   wird aus der .env im Repo-Root gelesen (Variable API_KEY).
 ###############################################################################
 
-@baseUrl = http://localhost:8080
-@apiKey = {{$dotenv API_KEY}}
+@baseUrl = http://192.168.1.240:8080
+ @apiKey = {{$dotenv API_KEY}}
 
 
 ### ---------------------------------------------------------------------------
