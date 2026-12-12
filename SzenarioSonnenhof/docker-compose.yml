@@ -46,8 +46,6 @@ services:
       - N8N_DIAGNOSTICS_ENABLED=false
     volumes:
       - n8n-data:/home/node/.n8n
-      # Referenzbilder der Trafostationen (Use Case Landschaftsbild), nur lesend
-      - ./trafo/stationen:/home/node/.n8n-files/trafo/stationen:ro
     depends_on:
       sonnenhof-db:
         condition: service_healthy

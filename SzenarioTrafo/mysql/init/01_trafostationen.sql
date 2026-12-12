@@ -1,8 +1,8 @@
--- Use Case «Trafostation ins Landschaftsbild»: Stationskatalog + Protokoll
--- Masse in Metern. referenzbild = Dateiname in trafo/stationen/
--- (im n8n-Container unter /home/node/.n8n-files/trafo/stationen/ eingebunden).
+-- Szenario «Trafostation ins Landschaftsbild»: Stationskatalog + Protokoll
+-- Masse in Metern. referenzbild = Dateiname im Ordner stationen/
+-- (im n8n-Container unter /home/node/.n8n-files/stationen/ eingebunden).
 SET NAMES utf8mb4;
-USE sonnenhof;
+USE trafo;
 
 CREATE TABLE IF NOT EXISTS trafo_stationstypen (
   id              INT AUTO_INCREMENT PRIMARY KEY,

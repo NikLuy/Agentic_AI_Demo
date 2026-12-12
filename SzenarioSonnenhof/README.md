@@ -260,16 +260,13 @@ SzenarioSonnenhof/
 │       ├── 01_schema.sql           # Tabellen & View v_bestellungen
 │       ├── 02_musterdaten.sql      # Stammdaten & Beispiel-Bestellungen
 │       ├── 03_benutzer.sh          # Legt n8n_lesen & n8n_schreiben an
-│       ├── 04_rezepte_anfragen.sql # Tabellen rezepte & email_anfragen
-│       └── 05_trafostationen.sql   # Demodaten Use Case «Trafostation ins Landschaftsbild»
+│       └── 04_rezepte_anfragen.sql # Tabellen rezepte & email_anfragen
 ├── n8n/
 │   ├── import.js                   # Importiert Credentials & Workflows in n8n
 │   └── workflows/                  # Exportierte & bereinigte n8n-Workflows (5 Dateien)
-├── scripts/
-│   ├── testmails.py                # Sendet die 6 Test-Kundenmails an localhost:3025
-│   └── sonnenhof-api.rest          # VS Code REST-Client Sammlung für localhost:8080
-└── trafo/
-    └── stationen/                  # Referenzbilder der Trafostationen (in n8n nur lesend eingebunden)
+└── scripts/
+    ├── testmails.py                # Sendet die 6 Test-Kundenmails an localhost:3025
+    └── sonnenhof-api.rest          # VS Code REST-Client Sammlung für localhost:8080
 ```
 
 ---

@@ -1,0 +1,126 @@
+# Szenario «Trafostation ins Landschaftsbild» – lokales Docker-Setup (2 Container)
+#
+#   n8n       Workflow: Foto + Stationstyp -> Messstab erkennen -> Massstab berechnen
+#             -> KI setzt die Station ein -> nachmessen -> Ergebnis per Mail
+#   trafo-db  Stationskatalog (Typen, Masse, Referenzbild) + Protokoll aller Visualisierungen
+#
+# Schnellstart:
+#   1. cp .env.example .env
+#   2. docker compose up -d
+#   3. http://localhost:5681 öffnen und lokales Owner-Konto anlegen
+#   4. docker compose --profile setup run --rm n8n-setup
+
+name: szenario-trafo
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    container_name: trafo-n8n
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5681}:5678"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Zurich
+      - TZ=Europe/Zurich
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:${N8N_PORT:-5681}/
+      - N8N_SECURE_COOKIE=false
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt – bitte .env aus .env.example anlegen}
+      - N8N_RUNNERS_ENABLED=true
+      - N8N_RUNNERS_MODE=internal
+      - N8N_DIAGNOSTICS_ENABLED=false
+    volumes:
+      - n8n-data:/home/node/.n8n
+      # Referenzbilder der Stationstypen, nur lesend
+      - ./stationen:/home/node/.n8n-files/stationen:ro
+    depends_on:
+      trafo-db:
+        condition: service_healthy
+    networks:
+      - trafo-net
+
+  # Einmaliges Setup (kein dauerhaft laufender Container):
+  #   docker compose --profile setup run --rm n8n-setup
+  n8n-setup:
+    profiles: ["setup"]
+    image: docker.n8n.io/n8nio/n8n:3.4.4
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache:uid=1000,gid=1000,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    entrypoint: ["node", "/seed/import.js"]
+    environment:
+      - TZ=Europe/Zurich
+      - N8N_USER_FOLDER=/home/node
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt}
+      - DB_N8N_PASSWORT=${DB_N8N_PASSWORT:?DB_N8N_PASSWORT fehlt}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./n8n:/seed:ro
+    networks:
+      - trafo-net
+
+  trafo-db:
+    image: mysql:8.4
+    container_name: trafo-db
+    restart: unless-stopped
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /tmp:uid=999,gid=999,mode=0750
+      - /var/run/mysqld:uid=999,gid=999,mode=0750
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    environment:
+      - MYSQL_DATABASE=trafo
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD fehlt}
+      - DB_N8N_PASSWORT=${DB_N8N_PASSWORT:?DB_N8N_PASSWORT fehlt}
+      - TZ=Europe/Zurich
+    command:
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=64M
+      - --max-connections=30
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-name-resolve
+    volumes:
+      - trafo-db-data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 3307, damit es nicht mit der Sonnenhof-Datenbank (3306) kollidiert
+      - "127.0.0.1:${DB_PORT:-3307}:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - trafo-net
+
+volumes:
+  n8n-data:
+  trafo-db-data:
+
+networks:
+  trafo-net:
+    driver: bridge
