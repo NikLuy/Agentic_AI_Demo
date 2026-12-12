@@ -39,9 +39,15 @@ services:
       - N8N_USER_FOLDER=/home/node
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt – bitte .env aus .env.example anlegen}
       # Code-Nodes laufen im n8n-Container selbst (kein separater Runner-Container)
-      - N8N_RUNNERS_ENABLED=true
       - N8N_RUNNERS_MODE=internal
       - N8N_DIAGNOSTICS_ENABLED=false
+      # «Spruch des Moments»: Workflows lesen diese Werte über $env.
+      # Dafür muss der Zugriff auf Umgebungsvariablen in Nodes erlaubt sein
+      # (lokale Einzelbenutzer-Instanz; Workflow-Bearbeiter sehen damit alle Variablen).
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - SPRUCH_AKTIV=${SPRUCH_AKTIV:-false}
+      - SPRUCH_INTERVALL_MINUTEN=${SPRUCH_INTERVALL_MINUTEN:-5}
+      - SPRUCH_MODELL=${SPRUCH_MODELL:-claude-haiku-5-5}
     volumes:
       - n8n-data:/home/node/.n8n
     depends_on:

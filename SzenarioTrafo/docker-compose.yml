@@ -37,7 +37,6 @@ services:
       - N8N_SECURE_COOKIE=false
       - N8N_USER_FOLDER=/home/node
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY fehlt – bitte .env aus .env.example anlegen}
-      - N8N_RUNNERS_ENABLED=true
       - N8N_RUNNERS_MODE=internal
       - N8N_DIAGNOSTICS_ENABLED=false
     volumes:

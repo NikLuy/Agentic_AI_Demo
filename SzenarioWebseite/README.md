@@ -16,7 +16,7 @@ n8n baut die Seite automatisch neu und lädt sie **per FTP** auf den Webhoster, 
 
 | Container | Aufgabe | Erreichbar unter |
 |---|---|---|
-| `wetter-n8n` | Workflow-Automatisierung | http://localhost:5680 |
+| `wetter-n8n` | Workflow-Automatisierung (Wetter-Website + Spruch des Moments) | http://localhost:5680 |
 | `wetter-webhoster` | Simulierter Webhoster: FTP-Zugang + Auslieferung der Website | http://localhost:8090 |
 
 Nach aussen gehen nur zwei Verbindungen: die **Wetterdaten** von [Open-Meteo](https://open-meteo.com/) (frei, ohne Schlüssel) und der **Claude-API-Aufruf**.
@@ -40,6 +40,30 @@ docker compose up -d --build
 5. Für automatische Updates den Workflow **aktivieren**. Er läuft dann täglich um 6, 12 und 18 Uhr.
 
 Das Szenario läuft parallel zum Sonnenhof-Setup und belegt andere Ports.
+
+## Spruch des Moments (optional)
+
+Ein zweiter Workflow, **«Spruch des Moments»**, setzt alle X Minuten einen frischen KI-Spruch oben auf die Website.
+Der Spruch passt zum heutigen Wetter und zur Tageszeit.
+Er wird als kleine Datei `spruch.json` per FTP hochgeladen.
+Die Seite lädt diese Datei jede Minute im Hintergrund nach und blendet einen neuen Spruch ein, ohne neu zu laden.
+
+Steuerung in der `.env`:
+
+```
+SPRUCH_AKTIV=true               # true = an, false = aus
+SPRUCH_INTERVALL_MINUTEN=5      # alle 5 Minuten (immer zur vollen 5., 10., ... Minute)
+SPRUCH_MODELL=claude-haiku-5-5  # z. B. claude-opus-5-5 für mehr Wortwitz (teurer)
+```
+
+Nach einer Änderung `docker compose up -d` ausführen. n8n startet dann mit den neuen Werten.
+
+- Der Workflow läuft jede Minute, ruft Claude aber nur auf, wenn der Spruch aktiv **und** fällig ist. Erfolgreiche Läufe werden nicht protokolliert, Fehler schon.
+- Das Wetter liest er aus der bereits hochgeladenen `wetter.json`. Dafür gibt es keine zusätzlichen Aufrufe an die Wetter-API.
+- n8n merkt sich die letzten 20 Sprüche und gibt sie Claude mit, damit sich nichts wiederholt.
+- **Ausschalten:** Bei `SPRUCH_AKTIV=false` kommen keine neuen Sprüche mehr. Jeder Spruch ist 3 Intervalle lang gültig, danach blendet die Website den Bereich automatisch aus.
+- **Kosten:** Bei 5 Minuten mit Haiku 5.5 etwa 1 Franken pro Monat, mit Opus 5.5 etwa 30–40 Franken.
+- **Technischer Hinweis:** Damit Workflows die `.env`-Werte lesen können, ist `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` gesetzt. Wer Workflows bearbeiten darf, sieht damit alle Umgebungsvariablen. Bei dieser lokalen Einzelbenutzer-Instanz ist das unkritisch.
 
 ## Auslösen
 

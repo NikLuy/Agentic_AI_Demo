@@ -1,0 +1,302 @@
+{
+  "id": "wtrSpruch0000001",
+  "name": "Spruch des Moments",
+  "active": false,
+  "nodes": [
+    {
+      "id": "t1",
+      "name": "Jede Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "* * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "t2",
+      "name": "Manuell starten (ignoriert Intervall)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "s1",
+      "name": "Fällig?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Läuft jede Minute. Entscheidet anhand der .env, ob jetzt ein neuer Spruch fällig ist:\n//   SPRUCH_AKTIV=true|false, SPRUCH_INTERVALL_MINUTEN=5\n// Ein manueller Start ignoriert beides (zum Testen).\nconst manuell = $execution.mode === 'manual';\nconst aktiv = String($env.SPRUCH_AKTIV ?? 'false').trim().toLowerCase() === 'true';\nconst intervall = Math.max(1, parseInt($env.SPRUCH_INTERVALL_MINUTEN ?? '5', 10) || 5);\n\nconst teile = new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })\n  .formatToParts(new Date());\nconst stunde = Number(teile.find(t => t.type === 'hour').value);\nconst minute = Number(teile.find(t => t.type === 'minute').value);\nconst minuteDesTages = stunde * 60 + minute;\n\nif (!manuell && (!aktiv || minuteDesTages % intervall !== 0)) return [];\n\nreturn [{ json: { intervall, uhrzeit: `${String(stunde).padStart(2, '0')}:${String(minute).padStart(2, '0')}` } }];"
+      }
+    },
+    {
+      "id": "s2",
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "options": {},
+        "assignments": {
+          "assignments": [
+            {
+              "id": "k1",
+              "name": "modell",
+              "value": "={{ $env.SPRUCH_MODELL || 'claude-haiku-5-5' }}",
+              "type": "string"
+            },
+            {
+              "id": "k2",
+              "name": "wetter_json_url",
+              "value": "http://webhoster:8080/wetter.json",
+              "type": "string"
+            },
+            {
+              "id": "k3",
+              "name": "systemprompt",
+              "value": "Du schreibst den «Spruch des Moments» für eine kleine Wetter-Website.\n\nRegeln:\n- Genau ein witziger Satz, höchstens 120 Zeichen.\n- Ton: humorvoll, herzlich, familientauglich. Kein Spott über Personen oder Gruppen.\n- Sprache: Schweizer Hochdeutsch, also «ss» statt «ß». Keine Emojis, keine Anführungszeichen um den Spruch.\n- Bezieh dich auf das heutige Wetter und auf die aktuelle Tageszeit.\n- Wiederhole keinen der bisherigen Sprüche und keine ihrer Pointen.\n- Erfinde keine Wetterdaten, die nicht mitgegeben werden.",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "s3",
+      "name": "Wetter von der Website lesen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "url": "={{ $json.wetter_json_url }}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "s4",
+      "name": "Anfrage bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Anfrage an Claude zusammenstellen: heutiges Wetter + Tageszeit + bisherige Sprüche\nconst k = $('Konfiguration').first().json;\nconst w = $input.first().json;\nconst heute = (w.tage || [])[0];\nif (!heute) throw new Error('wetter.json enthält keine Tage – zuerst den Workflow «Wetter-Website aktualisieren» ausführen.');\n\nconst speicher = $getWorkflowStaticData('global');\nconst bisher = Array.isArray(speicher.letzteSprueche) ? speicher.letzteSprueche : [];\n\nconst kontext = {\n  ort: w.ort,\n  uhrzeit: k.uhrzeit,\n  wochentag: heute.wochentag,\n  wetter_heute: heute.beschreibung,\n  temp_max_c: heute.temp_max,\n  temp_min_c: heute.temp_min,\n  niederschlag_mm: heute.niederschlag_mm,\n  wind_max_kmh: heute.wind_kmh,\n};\n\nconst claude_request = {\n  model: k.modell,\n  max_tokens: 1000,\n  output_config: {\n    effort: 'low',\n    format: {\n      type: 'json_schema',\n      schema: {\n        type: 'object',\n        properties: { spruch: { type: 'string' } },\n        required: ['spruch'],\n        additionalProperties: false,\n      },\n    },\n  },\n  system: k.systemprompt,\n  messages: [{\n    role: 'user',\n    content: `Aktuelle Lage:\\n${JSON.stringify(kontext, null, 2)}\\n\\nBisherige Sprüche (nicht wiederholen):\\n${bisher.length ? bisher.map(s => '- ' + s).join('\\n') : '(noch keine)'}`,\n  }],\n};\n\nreturn [{ json: { claude_request } }];"
+      }
+    },
+    {
+      "id": "s5",
+      "name": "Claude: Spruch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.claude_request) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "wtrAnthropic0001",
+          "name": "Wetter Anthropic (Claude)"
+        }
+      }
+    },
+    {
+      "id": "s6",
+      "name": "spruch.json bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Antwort prüfen und spruch.json bauen. Ohne gültigen Spruch wird nichts hochgeladen:\n// der alte Spruch bleibt stehen und läuft nach 3 Intervallen ab (die Website blendet ihn dann aus).\nconst r = $input.first().json;\nconst k = $('Konfiguration').first().json;\n\nlet spruch = '';\ntry {\n  if (r.error) throw new Error(typeof r.error === 'string' ? r.error : (r.error.message || JSON.stringify(r.error)));\n  if (r.stop_reason !== 'end_turn') throw new Error(`Claude stop_reason: ${r.stop_reason}`);\n  const text = (r.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\n  spruch = String(JSON.parse(text).spruch || '').trim().replace(/^[«\"„]+|[»\"“]+$/g, '').trim();\n} catch (e) {\n  console.log('Kein neuer Spruch:', e.message || e);\n  return [];\n}\nif (!spruch || spruch.length > 200) return [];\n\n// Für die nächsten Läufe merken (nur bei aktivem Workflow gespeichert)\nconst speicher = $getWorkflowStaticData('global');\nspeicher.letzteSprueche = [spruch, ...(speicher.letzteSprueche || [])].slice(0, 20);\n\nconst jetzt = new Date();\nconst inhalt = JSON.stringify({\n  aktiv: true,\n  spruch,\n  erstellt: jetzt.toISOString(),\n  gueltig_bis: new Date(jetzt.getTime() + 3 * k.intervall * 60000).toISOString(),\n  modell: r.model || k.modell,\n}, null, 2);\n\nreturn [{\n  json: { dateiname: 'spruch.json', spruch },\n  binary: { data: { data: Buffer.from(inhalt, 'utf8').toString('base64'), mimeType: 'application/json', fileName: 'spruch.json', fileExtension: 'json' } },\n}];"
+      }
+    },
+    {
+      "id": "s7",
+      "name": "Upload per FTP",
+      "type": "n8n-nodes-base.ftp",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "parameters": {
+        "protocol": "ftp",
+        "operation": "upload",
+        "path": "=/{{ $json.dateiname }}",
+        "binaryData": true,
+        "binaryPropertyName": "data"
+      },
+      "credentials": {
+        "ftp": {
+          "id": "wtrFtpWebhost001",
+          "name": "Wetter Webhost FTP"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Jede Minute": {
+      "main": [
+        [
+          {
+            "node": "Fällig?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manuell starten (ignoriert Intervall)": {
+      "main": [
+        [
+          {
+            "node": "Fällig?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fällig?": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Wetter von der Website lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wetter von der Website lesen": {
+      "main": [
+        [
+          {
+            "node": "Anfrage bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anfrage bauen": {
+      "main": [
+        [
+          {
+            "node": "Claude: Spruch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: Spruch": {
+      "main": [
+        [
+          {
+            "node": "spruch.json bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "spruch.json bauen": {
+      "main": [
+        [
+          {
+            "node": "Upload per FTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveExecutionProgress": false,
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "executionOrder": "v1",
+    "timezone": "Europe/Zurich"
+  },
+  "pinData": {},
+  "tags": []
+}
