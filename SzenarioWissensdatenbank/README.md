@@ -92,6 +92,21 @@ docker compose up -d --build
 
 ---
 
+## Open WebUI als Oberfläche (optional)
+
+[`openwebui/wissensdatenbank_pipe.py`](openwebui/wissensdatenbank_pipe.py) ist eine Open-WebUI-**Pipe-Function**. Sie stellt die beiden n8n-Chats als Modelle **„Wissensdatenbank (lokal)“** und **„Wissensdatenbank (Claude)“** bereit. So bekommen die Benutzer Login, Chatverlauf und Feedback, während Suche und Quellen weiterhin aus n8n kommen.
+
+1. Open WebUI → **Admin-Bereich → Funktionen → „+“**, den Inhalt der Datei einfügen und speichern.
+2. Die Funktion mit dem Schalter **aktivieren**.
+3. Optional über das Zahnrad (**Valves**) die n8n-Adresse oder die Webhook-IDs anpassen, z. B. auf dem ebs-Server.
+4. Unter **Admin → Einstellungen → Modelle** einstellen, welche Benutzergruppen die Modelle sehen.
+
+Hinweise:
+- Weitergeleitet wird nur die **letzte Frage**, nicht der ganze Verlauf. Jede Frage sollte also für sich verständlich sein.
+- Hintergrundaufgaben von Open WebUI (Titel, Tags, Folgefragen) beantwortet die Funktion selbst. Sie lösen keine Suche und keine Claude-Kosten aus.
+
+---
+
 ## Beispieldaten
 
 Im Ordner `beispieldaten/` liegen drei fertige Anleitungen zum sofortigen Ausprobieren:
