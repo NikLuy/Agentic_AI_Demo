@@ -16,3 +16,6 @@ node_modules/
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+
+# Lokale Sicherungen der Wissensdatenbank (Originaldateien)
+SzenarioWissensdatenbank/sicherung/

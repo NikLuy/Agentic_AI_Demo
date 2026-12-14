@@ -35,7 +35,7 @@
         "qdrantCollection": {
           "__rl": true,
           "mode": "id",
-          "value": "wissensdatenbank"
+          "value": "wissensdatenbank_v2"
         },
         "topK": 5,
         "includeDocumentMetadata": true,
@@ -58,7 +58,7 @@
         440
       ],
       "parameters": {
-        "model": "nomic-embed-text"
+        "model": "bge-m3"
       },
       "credentials": {
         "ollamaApi": {

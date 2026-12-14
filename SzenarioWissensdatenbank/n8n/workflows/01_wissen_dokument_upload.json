@@ -16,7 +16,7 @@
       "parameters": {
         "authentication": "none",
         "formTitle": "Wissensdatenbank – Dokument & Screenshots ablegen",
-        "formDescription": "PDF-Anleitungen (mit Screenshots), Markdown-Dateien (.md) oder einzelne Screenshots hochladen. Die lokale KI analysiert Text und Bilder, ordnet das Dokument strukturiert ein und macht es im KI-Chat inkl. Seitensprung (#page=N) auffindbar.",
+        "formDescription": "PDF-Anleitungen (mit Screenshots), Markdown-Dateien (.md) oder einzelne Screenshots hochladen. Wahlweise analysiert die lokale KI oder Claude (Cloud) Text und Bilder, ordnet das Dokument strukturiert ein und macht es in beiden KI-Chats inkl. Seitensprung (#page=N) auffindbar.",
         "formFields": {
           "values": [
             {
@@ -24,6 +24,21 @@
               "fieldType": "file",
               "multipleFiles": false,
               "acceptFileTypes": ".pdf,.md,.txt,.png,.jpg,.jpeg,.webp",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Verarbeitung",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Lokal (eigener KI-Server)"
+                  },
+                  {
+                    "option": "Claude (Cloud, schneller)"
+                  }
+                ]
+              },
               "requiredField": true
             },
             {
@@ -40,7 +55,7 @@
             }
           ]
         },
-        "responseMode": "lastNode",
+        "responseMode": "onReceived",
         "options": {
           "path": "wissen-upload",
           "buttonLabel": "Hochladen & strukturieren",
@@ -48,7 +63,7 @@
           "respondWithOptions": {
             "values": {
               "respondWith": "text",
-              "formSubmittedText": "={{ $json.meldung }}"
+              "formSubmittedText": "=✅ Datei am {{ $now.setZone('Europe/Zurich').toFormat('dd.MM.yyyy') }} um {{ $now.setZone('Europe/Zurich').toFormat('HH:mm') }} Uhr empfangen. Die KI analysiert jetzt Text und Screenshots im Hintergrund – mit der lokalen KI dauert das bei grossen PDFs ca. 30–60 Sekunden pro Seite mit Bildern, mit Claude deutlich kürzer. Danach ist das Dokument in beiden KI-Chats und im FileBrowser (Ordner mit UEBERSICHT.md) verfügbar. Dieses Fenster kann geschlossen werden."
             }
           }
         }
@@ -82,7 +97,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const item = $input.first();\nconst binKeys = Object.keys(item.binary || {});\n\nif (binKeys.length > 0) {\n  const key = binKeys[0];\n  const meta = item.binary[key];\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  return [{\n    json: {\n      dateiname: meta.fileName || 'dokument',\n      mimeType: meta.mimeType || 'application/octet-stream',\n      datenBase64: buf.toString('base64'),\n      kategorieVorgabe: String(item.json['Kategorie (optional)'] || '').trim(),\n      hinweis: String(item.json['Hinweis (optional)'] || '').trim(),\n    }\n  }];\n}\n\nconst body = item.json.body || item.json;\nif (!body.datenBase64 || !body.dateiname) {\n  throw new Error('Keine Datei empfangen (weder Formular-Datei noch JSON mit dateiname + datenBase64).');\n}\n\nreturn [{\n  json: {\n    dateiname: String(body.dateiname),\n    mimeType: String(body.mimeType || 'application/octet-stream'),\n    datenBase64: String(body.datenBase64),\n    kategorieVorgabe: String(body.kategorie || '').trim(),\n    hinweis: String(body.hinweis || '').trim(),\n  }\n}];"
+        "jsCode": "const item = $input.first();\nconst binKeys = Object.keys(item.binary || {});\n\n// 'claude' oder 'lokal' (Formular-Auswahl bzw. JSON-Feld \"verarbeitung\" beim API-Upload)\nconst verarbeitungAus = (wert) => /claude/i.test(String(wert || '')) ? 'claude' : 'lokal';\n\nif (binKeys.length > 0) {\n  const key = binKeys[0];\n  const meta = item.binary[key];\n  const buf = await this.helpers.getBinaryDataBuffer(0, key);\n  return [{\n    json: {\n      dateiname: meta.fileName || 'dokument',\n      mimeType: meta.mimeType || 'application/octet-stream',\n      datenBase64: buf.toString('base64'),\n      kategorieVorgabe: String(item.json['Kategorie (optional)'] || '').trim(),\n      hinweis: String(item.json['Hinweis (optional)'] || '').trim(),\n      verarbeitung: verarbeitungAus(item.json['Verarbeitung']),\n      titelVorgabe: '',\n    }\n  }];\n}\n\nconst body = item.json.body || item.json;\nif (!body.datenBase64 || !body.dateiname) {\n  throw new Error('Keine Datei empfangen (weder Formular-Datei noch JSON mit dateiname + datenBase64).');\n}\n\nreturn [{\n  json: {\n    dateiname: String(body.dateiname),\n    mimeType: String(body.mimeType || 'application/octet-stream'),\n    datenBase64: String(body.datenBase64),\n    kategorieVorgabe: String(body.kategorie || '').trim(),\n    hinweis: String(body.hinweis || '').trim(),\n    verarbeitung: verarbeitungAus(body.verarbeitung),\n    // Optional (API): fester Titel, z. B. beim Neu-Indexieren bestehender Dokumente\n    titelVorgabe: String(body.titel || '').trim(),\n  }\n}];"
       }
     },
     {
@@ -126,7 +141,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ { dateiname: $('Datei einlesen').first().json.dateiname, mimeType: $('Datei einlesen').first().json.mimeType, datenBase64: $('Datei einlesen').first().json.datenBase64 } }}",
         "options": {
-          "timeout": 120000
+          "timeout": 600000
         }
       },
       "credentials": {
@@ -147,7 +162,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const dok = $input.first().json;\nconst mitBild = (dok.elemente || []).filter((e) => Boolean(e.bildBase64));\n\nif (mitBild.length === 0) {\n  return [{ json: { hatVision: false } }];\n}\n\nreturn mitBild.map((e) => ({\n  json: {\n    hatVision: true,\n    nr: e.nr,\n    titel: e.titel,\n    seitenText: String(e.text || '').slice(0, 400),\n    bildBase64: e.bildBase64,\n  }\n}));"
+        "jsCode": "const dok = $input.first().json;\nconst mitBild = (dok.elemente || []).filter((e) => Boolean(e.bildBase64));\n\nif (mitBild.length === 0) {\n  return [{ json: { hatVision: false } }];\n}\n\n// Medientyp aus den ersten Base64-Zeichen ableiten (für Claude nötig)\nconst medienTyp = (b64) => {\n  if (b64.startsWith('iVBOR')) return 'image/png';\n  if (b64.startsWith('UklGR')) return 'image/webp';\n  if (b64.startsWith('R0lGOD')) return 'image/gif';\n  return 'image/jpeg';\n};\n\nreturn mitBild.map((e) => ({\n  json: {\n    hatVision: true,\n    nr: e.nr,\n    titel: e.titel,\n    seitenText: String(e.text || '').slice(0, 400),\n    bildBase64: e.bildBase64,\n    mediaType: medienTyp(e.bildBase64),\n  }\n}));"
       }
     },
     {
@@ -190,19 +205,29 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1440,
-        0
+        1680,
+        60
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://192.168.1.182:11434/api/chat",
+        "url": "={{ $('Einstellungen').first().json.ollamaUrl }}/api/chat",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { model: 'gemma3:4b', stream: false, options: { temperature: 0.1 }, messages: [ { role: 'user', content: 'Beschreibe diesen Screenshot aus einer technischen Anleitung präzise auf Deutsch (Schweizer Schreibweise, kein ß) in 3 bis 5 Sätzen. Nenne sichtbare Fenstertitel, Menüpfade, Einstellungen, Buttons, Werte oder Meldungen wörtlich, damit man im KI-Chat danach suchen kann.' + ($json.seitenText ? '\\nBegleittext auf dieser Seite: ' + $json.seitenText : ''), images: [$json.bildBase64] } ] } }}",
+        "jsonBody": "={{ { model: $('Einstellungen').first().json.visionModellLokal, stream: false, keep_alive: '30m', options: { temperature: 0.1, num_predict: 300 }, messages: [ { role: 'user', content: 'Beschreibe diesen Screenshot aus einer technischen Anleitung präzise auf Deutsch (Schweizer Schreibweise, kein ß) in 3 bis 5 Sätzen. Nenne sichtbare Fenstertitel, Menüpfade, Einstellungen, Buttons, Werte oder Meldungen wörtlich, damit man im KI-Chat danach suchen kann.' + ($json.seitenText ? '\\nBegleittext auf dieser Seite: ' + $json.seitenText : ''), images: [$json.bildBase64] } ] } }}",
         "options": {
-          "timeout": 180000
+          "timeout": 600000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 0
+            }
+          }
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     },
     {
       "id": "u9",
@@ -215,7 +240,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const zerlegt = $('Datei zerlegen (Poppler / Markdown)').first().json;\nconst eingabe = $('Datei einlesen').first().json;\nconst vorhKategorien = ($('Bestehende Kategorien laden').first().json.kategorien || []);\nconst visionInputs = $('Screenshots für Vision prüfen').all().filter((x) => x.json.hatVision);\nconst responses = $input.all();\n\nconst beschreibungProNr = {};\nif (visionInputs.length > 0) {\n  for (let i = 0; i < visionInputs.length; i++) {\n    const nr = visionInputs[i].json.nr;\n    const msg = responses[i]?.json?.message?.content || '';\n    if (msg) beschreibungProNr[nr] = msg.trim();\n  }\n}\n\nconst elemente = (zerlegt.elemente || []).map((e) => ({\n  nr: e.nr,\n  typ: e.typ,\n  titel: e.titel,\n  anker: e.anker,\n  text: e.text,\n  hatBild: e.hatBild,\n  bildDateiname: e.bildDateiname,\n  bildBeschreibung: beschreibungProNr[e.nr] || '',\n}));\n\nconst auszug = elemente\n  .slice(0, 6)\n  .map((e) => `[${e.titel}] ${String(e.text || '').slice(0, 350)}${e.bildBeschreibung ? ' | Screenshot: ' + e.bildBeschreibung.slice(0, 300) : ''}`)\n  .join('\\n')\n  .slice(0, 2600);\n\nconst katHinweis = vorhKategorien.length > 0\n  ? `Bestehende Kategorien (wenn passend wiederverwenden): ${vorhKategorien.join(', ')}.`\n  : 'Wähle eine kurze, klare Hauptkategorie (z. B. Proxmox, n8n & Automatisierung, Netzwerk, Betriebsanleitungen).';\n\nconst prompt = [\n  'Analysiere dieses Dokument für eine strukturierte Wissensdatenbank. Antworte AUSSCHLIESSLICH als gültiges JSON-Objekt mit genau diesen Schlüsseln:',\n  '{\"titel\": \"Klarer Dokumenttitel\", \"kategorie\": \"Kategoriename\", \"zusammenfassung\": \"2-3 Sätze auf Deutsch ohne ß\", \"schlagworte\": [\"Tag1\", \"Tag2\", \"Tag3\", \"Tag4\"]}',\n  katHinweis,\n  eingabe.kategorieVorgabe ? `WICHTIG: Verwende exakt diese Kategorie: ${eingabe.kategorieVorgabe}` : '',\n  eingabe.hinweis ? `Zusatzhinweis vom Upload: ${eingabe.hinweis}` : '',\n  `Dateiname: ${zerlegt.originalName} (Typ: ${zerlegt.typ}, Elemente: ${zerlegt.seitenGesamt})`,\n  `Inhaltsauszug:\\n${auszug}`\n].filter(Boolean).join('\\n\\n');\n\nreturn [{\n  json: {\n    uploadId: zerlegt.uploadId,\n    kategorieVorgabe: eingabe.kategorieVorgabe,\n    originalName: zerlegt.originalName,\n    elemente,\n    ollamaPayload: {\n      model: 'gemma3:4b',\n      stream: false,\n      format: 'json',\n      options: { temperature: 0.1 },\n      messages: [{ role: 'user', content: prompt }]\n    }\n  }\n}];"
+        "jsCode": "const zerlegt = $('Datei zerlegen (Poppler / Markdown)').first().json;\nconst eingabe = $('Datei einlesen').first().json;\nconst cfg = $('Einstellungen').first().json;\nconst vorhKategorien = ($('Bestehende Kategorien laden').first().json.kategorien || []);\nconst visionInputs = $('Screenshots für Vision prüfen').all().filter((x) => x.json.hatVision);\nconst responses = $input.all();\n\n// Antworttext aus Ollama ({message:{content}}) oder Claude ({content:[{type:'text',text}]})\nconst antwortText = (j) => {\n  if (!j) return '';\n  if (j.message?.content) return String(j.message.content);\n  if (Array.isArray(j.content)) return j.content.filter((b) => b.type === 'text').map((b) => b.text).join('\\n');\n  return '';\n};\n\nconst beschreibungProNr = {};\nif (visionInputs.length > 0) {\n  for (let i = 0; i < visionInputs.length; i++) {\n    const nr = visionInputs[i].json.nr;\n    const msg = antwortText(responses[i]?.json);\n    if (msg) beschreibungProNr[nr] = msg.trim();\n  }\n}\n\nconst elemente = (zerlegt.elemente || []).map((e) => ({\n  nr: e.nr,\n  typ: e.typ,\n  titel: e.titel,\n  anker: e.anker,\n  text: e.text,\n  hatBild: e.hatBild,\n  bildDateiname: e.bildDateiname,\n  bildBeschreibung: beschreibungProNr[e.nr] || '',\n}));\n\nconst auszug = elemente\n  .slice(0, 6)\n  .map((e) => `[${e.titel}] ${String(e.text || '').slice(0, 350)}${e.bildBeschreibung ? ' | Screenshot: ' + e.bildBeschreibung.slice(0, 300) : ''}`)\n  .join('\\n')\n  .slice(0, 2600);\n\nconst katHinweis = vorhKategorien.length > 0\n  ? `Bestehende Kategorien (wenn passend wiederverwenden): ${vorhKategorien.join(', ')}.`\n  : 'Wähle eine kurze, klare Hauptkategorie (z. B. Proxmox, n8n & Automatisierung, Netzwerk, Betriebsanleitungen).';\n\nconst prompt = [\n  'Analysiere dieses Dokument für eine strukturierte Wissensdatenbank. Antworte AUSSCHLIESSLICH als gültiges JSON-Objekt mit genau diesen Schlüsseln:',\n  '{\"titel\": \"Klarer Dokumenttitel\", \"kategorie\": \"Kategoriename\", \"zusammenfassung\": \"2-3 Sätze auf Deutsch ohne ß\", \"schlagworte\": [\"Tag1\", \"Tag2\", \"Tag3\", \"Tag4\"]}',\n  katHinweis,\n  eingabe.kategorieVorgabe ? `WICHTIG: Verwende exakt diese Kategorie: ${eingabe.kategorieVorgabe}` : '',\n  eingabe.hinweis ? `Zusatzhinweis vom Upload: ${eingabe.hinweis}` : '',\n  `Dateiname: ${zerlegt.originalName} (Typ: ${zerlegt.typ}, Elemente: ${zerlegt.seitenGesamt})`,\n  `Inhaltsauszug:\\n${auszug}`\n].filter(Boolean).join('\\n\\n');\n\nreturn [{\n  json: {\n    uploadId: zerlegt.uploadId,\n    kategorieVorgabe: eingabe.kategorieVorgabe,\n    originalName: zerlegt.originalName,\n    elemente,\n    ollamaPayload: {\n      model: cfg.textModellLokal,\n      stream: false,\n      keep_alive: '30m',\n      format: 'json',\n      options: { temperature: 0.1 },\n      messages: [{ role: 'user', content: prompt }]\n    },\n    claudePayload: {\n      model: cfg.claudeModell,\n      max_tokens: 2000,\n      fallbacks: 'default',\n      output_config: {\n        effort: cfg.claudeEffort,\n        format: {\n          type: 'json_schema',\n          schema: {\n            type: 'object',\n            properties: {\n              titel: { type: 'string' },\n              kategorie: { type: 'string' },\n              zusammenfassung: { type: 'string' },\n              schlagworte: { type: 'array', items: { type: 'string' } }\n            },\n            required: ['titel', 'kategorie', 'zusammenfassung', 'schlagworte'],\n            additionalProperties: false\n          }\n        }\n      },\n      messages: [{ role: 'user', content: prompt }]\n    }\n  }\n}];"
       }
     },
     {
@@ -224,19 +249,22 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1940,
-        100
+        2180,
+        160
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://192.168.1.182:11434/api/chat",
+        "url": "={{ $('Einstellungen').first().json.ollamaUrl }}/api/chat",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ $json.ollamaPayload }}",
         "options": {
-          "timeout": 120000
+          "timeout": 600000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
     },
     {
       "id": "u11",
@@ -244,12 +272,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2180,
+        2420,
         100
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const vorb = $('Metadaten-Prompt bauen').first().json;\nconst raw = ($input.first().json?.message?.content || '{}').trim();\nlet ki = {};\ntry {\n  const cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\n  ki = JSON.parse(cleaned);\n} catch {\n  ki = {};\n}\n\nconst kategorie = vorb.kategorieVorgabe || String(ki.kategorie || 'Allgemein').trim() || 'Allgemein';\nconst titel = String(ki.titel || vorb.originalName).trim();\nconst zusammenfassung = String(ki.zusammenfassung || '').trim();\nconst schlagworte = Array.isArray(ki.schlagworte) ? ki.schlagworte : [];\n\nreturn [{\n  json: {\n    uploadId: vorb.uploadId,\n    kategorie,\n    titel,\n    zusammenfassung,\n    schlagworte,\n    elemente: vorb.elemente,\n  }\n}];"
+        "jsCode": "const vorb = $('Metadaten-Prompt bauen').first().json;\nconst j = $input.first().json || {};\n// Ollama ({message:{content}}) oder Claude ({content:[{type:'text',text}]})\nconst raw = String(\n  j.message?.content\n  || (Array.isArray(j.content) ? j.content.filter((b) => b.type === 'text').map((b) => b.text).join('') : '')\n  || '{}'\n).trim();\nlet ki = {};\ntry {\n  const cleaned = raw.replace(/^```json\\s*/i, '').replace(/```$/i, '').trim();\n  const objekt = cleaned.match(/\\{[\\s\\S]*\\}/);\n  ki = JSON.parse(objekt ? objekt[0] : cleaned);\n} catch {\n  ki = {};\n}\n\nconst kategorie = vorb.kategorieVorgabe || String(ki.kategorie || 'Allgemein').trim() || 'Allgemein';\nconst titel = String($('Datei einlesen').first().json.titelVorgabe || ki.titel || vorb.originalName).trim();\nconst zusammenfassung = String(ki.zusammenfassung || '').trim();\nconst schlagworte = Array.isArray(ki.schlagworte) ? ki.schlagworte : [];\n\nreturn [{\n  json: {\n    uploadId: vorb.uploadId,\n    kategorie,\n    titel,\n    zusammenfassung,\n    schlagworte,\n    elemente: vorb.elemente,\n  }\n}];"
       }
     },
     {
@@ -258,7 +286,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2420,
+        2660,
         100
       ],
       "parameters": {
@@ -270,7 +298,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ $json }}",
         "options": {
-          "timeout": 60000
+          "timeout": 300000
         }
       },
       "credentials": {
@@ -286,12 +314,12 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2660,
+        2900,
         100
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const res = $input.first().json;\nconst chunks = res.chunks || [];\nif (chunks.length === 0) {\n  return [{\n    json: {\n      chunkText: `DOKUMENT: ${res.dokument.titel}\\nKATEGORIE: ${res.dokument.kategorie}\\nDIREKTLINK_ZUM_OEFFNEN: ${res.dokument.oeffnen_url}\\n${res.dokument.zusammenfassung}`,\n      dok_id: res.dokument.id,\n      titel: res.dokument.titel,\n      kategorie: res.dokument.kategorie,\n      typ: res.dokument.typ,\n      seite_oder_abschnitt: 'Übersicht',\n      oeffnen_url: res.dokument.oeffnen_url,\n      bild_url: '',\n      schlagworte: (res.dokument.schlagworte || []).join(', ')\n    }\n  }];\n}\nreturn chunks.map((c) => ({\n  json: {\n    chunkText: c.chunkText,\n    ...c.metadata,\n  }\n}));"
+        "jsCode": "const res = $input.first().json;\nconst dok = res.dokument;\nconst chunks = res.chunks || [];\n\n// Für die Vektorsuche nur den eigentlichen Inhalt einbetten:\n// - Metadaten-Kopf (DOKUMENT/KATEGORIE/Links …) weglassen – Titel, Seite und Links stehen in den Metadaten\n// - Zeilen entfernen, die auf vielen Seiten wiederkehren (Briefkopf, Fusszeile, Seitenzähler «4/45»)\n// So unterscheiden sich die Seiten im Vektorraum deutlich besser.\nconst KOPF = /^(DOKUMENT|KATEGORIE|SCHLAGWORTE|FUNDSTELLE|DIREKTLINK_ZUM_OEFFNEN|SCREENSHOT_URL|TEIL):/;\nconst zeilenVon = (t) => String(t || '').split('\\n').map((z) => z.trim())\n  .filter((z) => z && !KOPF.test(z) && z !== 'TEXTINHALT:' && z !== 'INHALT:');\n\nconst alleZeilen = chunks.map((c) => zeilenVon(c.chunkText));\nconst zaehler = {};\nfor (const zs of alleZeilen) for (const z of new Set(zs)) zaehler[z] = (zaehler[z] || 0) + 1;\nconst grenze = Math.max(3, Math.ceil(chunks.length * 0.4));\nconst wiederholt = (z) => (zaehler[z] || 0) >= grenze || /^\\d+\\s*\\/\\s*\\d+$/.test(z);\n\nif (chunks.length === 0) {\n  return [{\n    json: {\n      chunkText: `${dok.titel} – Übersicht\\n${dok.zusammenfassung || ''}\\nSchlagworte: ${(dok.schlagworte || []).join(', ')}`,\n      dok_id: dok.id,\n      titel: dok.titel,\n      kategorie: dok.kategorie,\n      typ: dok.typ,\n      seite_oder_abschnitt: 'Übersicht',\n      oeffnen_url: dok.oeffnen_url,\n      bild_url: '',\n      schlagworte: (dok.schlagworte || []).join(', ')\n    }\n  }];\n}\n\nreturn chunks.map((c, i) => {\n  const inhalt = alleZeilen[i].filter((z) => !wiederholt(z)).join('\\n')\n    .replace('BILD_UND_SCREENSHOT_BESCHREIBUNG:', 'Screenshot-Beschreibung:');\n  return {\n    json: {\n      ...c.metadata,\n      chunkText: `${c.metadata.titel} – ${c.metadata.seite_oder_abschnitt}\\n${inhalt}`,\n    }\n  };\n});"
       }
     },
     {
@@ -300,7 +328,7 @@
       "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
       "typeVersion": 1.3,
       "position": [
-        2900,
+        3140,
         100
       ],
       "parameters": {
@@ -308,7 +336,7 @@
         "qdrantCollection": {
           "__rl": true,
           "mode": "id",
-          "value": "wissensdatenbank"
+          "value": "wissensdatenbank_v2"
         },
         "embeddingBatchSize": 50,
         "options": {}
@@ -326,11 +354,11 @@
       "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
       "typeVersion": 1,
       "position": [
-        2860,
+        3100,
         340
       ],
       "parameters": {
-        "model": "nomic-embed-text"
+        "model": "bge-m3"
       },
       "credentials": {
         "ollamaApi": {
@@ -345,7 +373,7 @@
       "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
       "typeVersion": 1.1,
       "position": [
-        3040,
+        3280,
         340
       ],
       "parameters": {
@@ -387,6 +415,10 @@
               {
                 "name": "schlagworte",
                 "value": "={{ $json.schlagworte }}"
+              },
+              {
+                "name": "verarbeitet_mit",
+                "value": "={{ $('Datei einlesen').first().json.verarbeitung }}"
               }
             ]
           }
@@ -399,7 +431,7 @@
       "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
       "typeVersion": 1,
       "position": [
-        3040,
+        3280,
         520
       ],
       "parameters": {
@@ -414,13 +446,189 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        3280,
+        3520,
         100
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const dok = $('Strukturiert ablegen').first().json.dokument;\nconst tags = (dok.schlagworte || []).join(', ') || '–';\nconst meldung = `Erfolgreich abgelegt: «${dok.titel}» | Ordner: ${dok.kategorie}/${dok.ordner_relativ.split('/')[1]} | Schlagworte: ${tags} | Indexiert: ${dok.seiten_anzahl} Seiten/Abschnitte (${dok.chunks_anzahl} Vektor-Blöcke). Direkt öffnen: ${dok.oeffnen_url}`;\n\nreturn [{\n  json: {\n    status: 'ok',\n    meldung,\n    dokument: dok,\n  }\n}];"
+        "jsCode": "const dok = $('Strukturiert ablegen').first().json.dokument;\nconst tags = (dok.schlagworte || []).join(', ') || '–';\nconst zeit = $now.setZone('Europe/Zurich').toFormat('dd.MM.yyyy HH:mm');\nconst mit = $('Datei einlesen').first().json.verarbeitung === 'claude' ? 'Claude' : 'Lokale KI';\nconst meldung = `Erfolgreich abgelegt am ${zeit} (Verarbeitung: ${mit}): «${dok.titel}» | Ordner: ${dok.kategorie}/${dok.ordner_relativ.split('/')[1]} | Schlagworte: ${tags} | Indexiert: ${dok.seiten_anzahl} Seiten/Abschnitte (${dok.chunks_anzahl} Vektor-Blöcke). Direkt öffnen: ${dok.oeffnen_url}`;\n\nreturn [{\n  json: {\n    status: 'ok',\n    meldung,\n    dokument: dok,\n  }\n}];"
       }
+    },
+    {
+      "id": "u19",
+      "name": "Einstellungen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        -120
+      ],
+      "notes": "Zentrale Einstellungen: Ollama-Server und Modellnamen nur hier ändern (z. B. beim Umzug auf den ebs-Server).",
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// ⚙️ ZENTRALE EINSTELLUNGEN – beim Serverwechsel nur hier anpassen.\n// Hinweis: Die Embeddings (bge-m3) laufen über das Credential «Wissen LocalAI Ollama»;\n// dessen Base-URL beim Serverwechsel ebenfalls anpassen. Embedding-Modell: bge-m3, Qdrant-Sammlung: wissensdatenbank_v2\n// (stehen in den Nodes «LocalAI Embeddings» / «In Qdrant indexieren» und in beiden Chats + MCP).\nconst EINSTELLUNGEN = {\n  ollamaUrl: 'http://192.168.1.182:11434',   // lokaler KI-Server (Ollama)\n  visionModellLokal: 'gemma3:4b',            // Screenshot-Beschreibung lokal\n  textModellLokal: 'gemma3:4b',              // Titel/Kategorie/Schlagworte lokal\n  claudeModell: 'claude-opus-5-5',           // Cloud-Variante (Vision + Struktur)\n  claudeEffort: 'low',                       // low | medium | high\n};\n\nreturn [{ json: EINSTELLUNGEN }];"
+      }
+    },
+    {
+      "id": "u20",
+      "name": "Vision mit Claude?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-u20",
+              "leftValue": "={{ $('Datei einlesen').first().json.verarbeitung }}",
+              "rightValue": "claude",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "u21",
+      "name": "Claude Screenshot beschreiben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        -140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $('Einstellungen').first().json.claudeModell, max_tokens: 2000, output_config: { effort: $('Einstellungen').first().json.claudeEffort }, fallbacks: 'default', messages: [ { role: 'user', content: [ { type: 'image', source: { type: 'base64', media_type: $json.mediaType, data: $json.bildBase64 } }, { type: 'text', text: 'Beschreibe diesen Screenshot aus einer technischen Anleitung präzise auf Deutsch (Schweizer Schreibweise, kein ß) in 3 bis 5 Sätzen. Nenne sichtbare Fenstertitel, Menüpfade, Einstellungen, Buttons, Werte oder Meldungen wörtlich, damit man im KI-Chat danach suchen kann.' + ($json.seitenText ? '\\nBegleittext auf dieser Seite: ' + $json.seitenText : '') } ] } ] } }}",
+        "options": {
+          "timeout": 180000,
+          "batching": {
+            "batch": {
+              "batchSize": 4,
+              "batchInterval": 0
+            }
+          }
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "tm4Yc4oJCIs8hfkK",
+          "name": "Anthropic account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "u22",
+      "name": "Struktur mit Claude?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1940,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-u22",
+              "leftValue": "={{ $('Datei einlesen').first().json.verarbeitung }}",
+              "rightValue": "claude",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "u23",
+      "name": "Claude Struktur & Kategorie",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2180,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claudePayload }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "tm4Yc4oJCIs8hfkK",
+          "name": "Anthropic account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     }
   ],
   "connections": {
@@ -450,7 +658,7 @@
       "main": [
         [
           {
-            "node": "Bestehende Kategorien laden",
+            "node": "Einstellungen",
             "type": "main",
             "index": 0
           }
@@ -494,7 +702,7 @@
       "main": [
         [
           {
-            "node": "gemma3:4b Screenshot beschreiben",
+            "node": "Vision mit Claude?",
             "type": "main",
             "index": 0
           }
@@ -523,7 +731,7 @@
       "main": [
         [
           {
-            "node": "gemma3:4b Struktur & Kategorie",
+            "node": "Struktur mit Claude?",
             "type": "main",
             "index": 0
           }
@@ -612,6 +820,75 @@
         [
           {
             "node": "Ergebnis zusammenfassen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Einstellungen": {
+      "main": [
+        [
+          {
+            "node": "Bestehende Kategorien laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vision mit Claude?": {
+      "main": [
+        [
+          {
+            "node": "Claude Screenshot beschreiben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "gemma3:4b Screenshot beschreiben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Screenshot beschreiben": {
+      "main": [
+        [
+          {
+            "node": "Metadaten-Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Struktur mit Claude?": {
+      "main": [
+        [
+          {
+            "node": "Claude Struktur & Kategorie",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "gemma3:4b Struktur & Kategorie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Struktur & Kategorie": {
+      "main": [
+        [
+          {
+            "node": "Ablage-Daten zusammenführen",
             "type": "main",
             "index": 0
           }

@@ -17,7 +17,7 @@ flowchart LR
     Ablage -->|Ordner & UEBERSICHT.md| Volume[("wissen-files")]
     FB["FileBrowser (:8084)"] <--> Volume
     User -->|PDF #page=N / .md #anker| Ablage
-    N8N <-->|Vision & Chat gemma3:4b / Embeddings nomic-embed-text| Ollama["LocalAI Ollama (192.168.1.182:11434)"]
+    N8N <-->|Vision & Chat gemma3:4b / Embeddings bge-m3| Ollama["LocalAI Ollama (192.168.1.182:11434)"]
     N8N <-->|Vektorsuche| Qdrant["Qdrant (:6333)"]
 ```
 
@@ -26,6 +26,7 @@ flowchart LR
 1. **Upload über n8n-Formular (`/form/wissen-upload`):**
    * **PDFs:** `poppler-utils` (`pdftotext`, `pdfimages`, `pdftoppm`) liest jede Seite einzeln aus und rendert Seiten mit Screenshots als Vorschaubilder (`seiten/seite_001.jpg`).
    * **Screenshots & Bilder:** `gemma3:4b` (Vision) auf `LocalAI` beschreibt sichtbare Menüs, Einstellungen, Buttons und Fehlermeldungen, damit man im Chat auch nach Bildinhalten suchen kann.
+   * **Verarbeitung wählbar:** Im Formular «Lokal (eigener KI-Server)» oder «Claude (Cloud, schneller)». Bei Claude übernimmt `claude-opus-5-5` Screenshot-Beschreibung und Kategorisierung; die Embeddings bleiben immer lokal, damit beide Chats dieselbe Vektordatenbank nutzen. Server-Adresse und Modellnamen stehen zentral im Node **Einstellungen** des Upload-Workflows.
    * **Markdown (`.md`):** Wird entlang der Überschriften (`#`, `##`, `###`) in Abschnitte mit Sprungmarken (`#anker`) aufgeteilt.
 2. **Automatische Strukturierung:**
    * Wurde beim Upload keine Kategorie angegeben, bestimmt `gemma3:4b` automatisch eine passende Kategorie (wiederverwendet bestehende Ordner), Titel, Kurzfassung und Schlagworte.
@@ -52,7 +53,8 @@ docker compose -f docker-compose.proxmox.yml up -d --build
 | Dienst | URL | Zweck |
 | :--- | :--- | :--- |
 | **Dokument-Upload** | `http://192.168.1.240:5678/form/wissen-upload` | PDF, `.md` oder Screenshot hochladen & automatisch strukturieren |
-| **Wissens-KI-Chat** | `http://192.168.1.240:5678/webhook/4d9a2c70-6e1f-4b82-9c34-8a5f1d2e7b90/chat` | KI-Chat mit Inline-Screenshots & PDF-Seitensprung (`#page=N`) |
+| **Wissens-KI-Chat** | `http://192.168.1.240:5678/webhook/4d9a2c70-6e1f-4b82-9c34-8a5f1d2e7b90/chat` | Lokaler KI-Chat (gemma3:4b) mit Inline-Screenshots & PDF-Seitensprung (`#page=N`) |
+| **Wissens-KI-Chat (Claude)** | `http://192.168.1.240:5678/webhook/6b3f8e21-0c4d-4a7e-9f12-5d8c2b7a9e41/chat` | Gleiche Wissensdatenbank, beantwortet von Claude Opus 5.5 (Cloud) |
 | **MCP-Server (für Claude)** | `http://192.168.1.240:5678/mcp/wissensdatenbank-mcp` | Direkter MCP-Zugang auf Suche & Katalog |
 | **FileBrowser (Ordner)** | `http://192.168.1.240:8084` | Strukturierte Dateiablage durchsuchen & verwalten |
 | **Ablage- & Datei-Server** | `http://192.168.1.240:8085` | Direktlinks auf PDFs (`#page=N`), Screenshots & Markdown-Ansicht |
@@ -83,9 +85,10 @@ docker compose up -d --build
 
 | Datei | Workflow-Name | Beschreibung |
 | :--- | :--- | :--- |
-| `01_wissen_dokument_upload.json` | **Wissensdatenbank: Dokument hochladen & strukturieren** | Formular- & Webhook-Upload → Poppler/Markdown-Zerlegung → `gemma3:4b` Screenshot-Vision & Kategorisierung → Ablage + Qdrant-Indexierung (`nomic-embed-text`) |
+| `01_wissen_dokument_upload.json` | **Wissensdatenbank: Dokument hochladen & strukturieren** | Formular- & Webhook-Upload → Poppler/Markdown-Zerlegung → `gemma3:4b` Screenshot-Vision & Kategorisierung → Ablage + Qdrant-Indexierung (`bge-m3`) |
 | `02_wissen_ki_chat.json` | **Wissensdatenbank: KI-Chat** | Gehosteter n8n-Chat mit `gemma3:4b` (optional Claude-Node vorbereitet), deterministischer Qdrant-Vektorsuche & Katalog-Abfrage, Inline-Screenshots & `#page=N`-Direktlinks |
 | `03_wissen_mcp_server.json` | **Wissensdatenbank: MCP-Server** | Stellt `wissenssuche` und `dokumentenkatalog` direkt über n8n als MCP-Server bereit |
+| `04_wissen_ki_chat_claude.json` | **Wissensdatenbank: KI-Chat (Claude)** | Gleiche Qdrant-Suche (lokale Embeddings `bge-m3`), Antwort über die Claude API (`claude-opus-5-5`) mit mehr Kontext (6 Treffer + ganzer Katalog) |
 
 ---
 

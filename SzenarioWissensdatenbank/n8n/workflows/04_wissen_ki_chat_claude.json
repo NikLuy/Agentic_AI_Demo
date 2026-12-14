@@ -1,0 +1,242 @@
+{
+  "id": "wsnWfChatClaude1",
+  "name": "Wissensdatenbank: KI-Chat (Claude)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "q1",
+      "name": "Wissens-Chat",
+      "webhookId": "6b3f8e21-0c4d-4a7e-9f12-5d8c2b7a9e41",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "public": true,
+        "mode": "hostedChat",
+        "options": {
+          "title": "Wissensdatenbank – KI-Hilfe (Claude)",
+          "subtitle": "Gleiche Wissensdatenbank, beantwortet von Claude (Cloud)",
+          "inputPlaceholder": "z. B. «Welche BIOS-Einstellungen brauche ich für GPU-Passthrough?»",
+          "initialMessages": "Grüezi! Ich durchsuche deine Anleitungen, Markdown-Dokumente und Screenshots.\n\nFrag mich z. B.:\n- «Welche Dokumente sind in der Wissensdatenbank abgelegt?»\n- «Welche BIOS-Einstellungen brauche ich für Proxmox GPU-Passthrough?»\n- «Welche Masse hat die Trafostation KABINE_2?»"
+        }
+      }
+    },
+    {
+      "id": "q2",
+      "name": "Dokumentenkatalog laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://wissen-ablage:8085/katalog",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wsnAblageApi0001",
+          "name": "Wissen Ablage-API"
+        }
+      }
+    },
+    {
+      "id": "q3",
+      "name": "Wissenssuche (Qdrant)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "alwaysOutputData": true,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "id",
+          "value": "wissensdatenbank_v2"
+        },
+        "prompt": "={{ $('Wissens-Chat').first().json.chatInput }}",
+        "topK": 20,
+        "includeDocumentMetadata": true,
+        "options": {}
+      },
+      "credentials": {
+        "qdrantApi": {
+          "id": "wsnQdrantLocal01",
+          "name": "Wissen Qdrant"
+        }
+      }
+    },
+    {
+      "id": "q4",
+      "name": "LocalAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        480,
+        240
+      ],
+      "parameters": {
+        "model": "bge-m3"
+      },
+      "credentials": {
+        "ollamaApi": {
+          "id": "wsnOllamaLocal01",
+          "name": "Wissen LocalAI Ollama"
+        }
+      }
+    },
+    {
+      "id": "q5",
+      "name": "Kontext aufbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const startMs = Date.now();\n// ⚙️ Einstellungen für den Claude-Chat\nconst MODELL = 'claude-opus-5-5';\nconst EFFORT = 'low';            // low | medium | high\nconst MAX_ZEICHEN = 3000;        // pro Fundstelle (Claude verträgt deutlich mehr Kontext als die lokale GPU)\n\nconst frage = $('Wissens-Chat').first().json.chatInput || '';\nconst katalog = $('Dokumentenkatalog laden').first().json || { dokumente: [], kategorien: [] };\n// Hybride Suche: Qdrant liefert ~20 Kandidaten (Vektor-Ähnlichkeit), zusätzlich zählen\n// seltene Suchbegriffe aus der Frage, die wörtlich im Text vorkommen (z. B. «Dokumenttypen»).\nconst TOP_N = 6;\nconst KEYWORD_GEWICHT = 0.08;\nconst STOPP = new Set(['was','für','fuer','gibt','gibts','beim','eine','einen','einem','einer','der','die','das','und','oder','mit','auf','von','vom','zum','zur','ist','sind','welche','welcher','welches','warum','wann','wieso','kann','können','koennen','man','mein','meine','den','dem','des','ein','auch','nicht','kein','keine','dass','wird','werden','habe','haben','wie','bei','ich','wir','sie','muss','soll','gibt\\'s']);\nconst frageText = String($('Wissens-Chat').first().json.chatInput || '').toLowerCase();\nconst begriffe = [...new Set((frageText.match(/[a-zäöüß0-9-]+/g) || [])\n  .filter((w) => w.length >= 4 && !STOPP.has(w)))]\n  .map((w) => (w.length > 6 ? w.slice(0, -2) : w)); // einfache Stammform: «dokumenttypen» -> «dokumenttyp»\nconst kandidaten = $input.all().filter((x) => x.json && (x.json.document || x.json.pageContent));\nconst texte = kandidaten.map((t) => String((t.json.document || t.json).pageContent || '').toLowerCase());\nconst idf = {};\nfor (const b of begriffe) {\n  const df = texte.filter((x) => x.includes(b)).length;\n  idf[b] = df === 0 ? 0 : Math.log(1 + kandidaten.length / df);\n}\nconst idfSumme = Object.values(idf).reduce((a, v) => a + v, 0) || 1;\nconst treffer = kandidaten\n  .map((t, i) => {\n    const kw = begriffe.reduce((a, b) => a + (texte[i].includes(b) ? idf[b] : 0), 0) / idfSumme;\n    return { ...t, json: { ...t.json, vektorScore: t.json.score || 0, score: (t.json.score || 0) + KEYWORD_GEWICHT * kw } };\n  })\n  .sort((a, b) => b.json.score - a.json.score)\n  .slice(0, TOP_N);\n\nconst fmtDatum = (iso) => {\n  if (!iso) return '';\n  try { return DateTime.fromISO(iso).setZone('Europe/Zurich').toFormat('dd.MM.yyyy HH:mm'); } catch { return ''; }\n};\n\nconst katalogText = (katalog.dokumente || []).length === 0\n  ? 'Noch keine Dokumente im Katalog.'\n  : (katalog.dokumente || []).map((d) =>\n      `- «${d.titel}» (${d.kategorie}, ${String(d.typ || '').toUpperCase()}, ${d.seiten_anzahl} Seiten/Abschnitte${d.abgelegt_am ? ', abgelegt ' + fmtDatum(d.abgelegt_am) : ''}; Schlagworte: ${(d.schlagworte || []).join(', ')})`\n    ).join('\\n');\n\nconst besterScore = treffer[0]?.json?.score || 0;\nconst relevant = treffer.filter((t, i) => i === 0 || (t.json.score || 0) >= besterScore - 0.2);\n\nconst fundstellenText = relevant.length === 0\n  ? 'Keine Fundstellen gefunden.'\n  : relevant.map((t) => {\n      const doc = t.json.document || t.json;\n      const meta = doc.metadata || {};\n      const inhalt = String(doc.pageContent || '')\n        .split('\\n')\n        .filter((z) => !/^(DIREKTLINK_ZUM_OEFFNEN|SCREENSHOT_URL):/.test(z.trim()))\n        .join('\\n')\n        .replace(/\\n{3,}/g, '\\n\\n')\n        .trim()\n        .slice(0, MAX_ZEICHEN);\n      return `<fundstelle dokument=\"${meta.titel || 'Dokument'}\" stelle=\"${meta.fundstelle || ''}\">\\n${inhalt}\\n</fundstelle>`;\n    }).join('\\n\\n');\n\nconst system = [\n  'Du bist der KI-Assistent der internen Wissensdatenbank. Antworte präzise, freundlich und auf Deutsch in Schweizer Schreibweise (kein «ß»).',\n  'Beantworte Fragen nur anhand des Dokumentenkatalogs und der Fundstellen, die dir mitgegeben werden. Wenn die Antwort dort nicht steht, sag das offen, statt zu raten.',\n  'Nenne in deiner Antwort Dokumenttitel und Seite bzw. Abschnitt, woher die Information stammt. Schreibe selbst keine Links und keine Bilder: Quellenlinks und der passende Screenshot werden automatisch unter deiner Antwort angehängt.',\n  'Halte dich kurz. Nutze Aufzählungen nur, wenn es mehrere Schritte oder Punkte sind.'\n].join('\\n\\n');\n\nconst nutzerText = [\n  `<dokumentenkatalog>\\n${katalogText}\\n</dokumentenkatalog>`,\n  `<fundstellen>\\n${fundstellenText}\\n</fundstellen>`,\n  `<frage>${frage}</frage>`\n].join('\\n\\n');\n\nconst istKatalogFrage = /(welche|liste|alle|übersicht|uebersicht|katalog|gibt es|vorhanden|abgelegt).*(dokument|anleitung|datei|unterlage)|dokumente|katalog/i.test(frage);\n\nconst quellen = relevant.map((t) => {\n  const meta = (t.json.document || t.json).metadata || {};\n  return { titel: meta.titel || 'Dokument', fundstelle: meta.fundstelle || '', oeffnen_url: meta.oeffnen_url || '', bild_url: meta.bild_url || '' };\n}).filter((q) => q.oeffnen_url);\n\nreturn [{\n  json: {\n    frage, startMs, quellen, istKatalogFrage, modell: MODELL,\n    claudeBody: {\n      model: MODELL,\n      max_tokens: 4000,\n      fallbacks: 'default',\n      output_config: { effort: EFFORT },\n      system,\n      messages: [{ role: 'user', content: nutzerText }]\n    }\n  }\n}];"
+      }
+    },
+    {
+      "id": "q6",
+      "name": "Claude antwortet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claudeBody }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "tm4Yc4oJCIs8hfkK",
+          "name": "Anthropic account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "q7",
+      "name": "Chat-Antwort ausgeben",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $input.first().json;\nconst kontext = $('Kontext aufbereiten').first().json;\nlet text = Array.isArray(raw.content)\n  ? raw.content.filter((b) => b.type === 'text').map((b) => b.text).join('\\n').trim()\n  : String(raw.text || raw.output || JSON.stringify(raw)).trim();\nif (raw.stop_reason === 'refusal' || !text) {\n  text = 'Diese Anfrage konnte Claude leider nicht beantworten. Bitte formuliere die Frage etwas anders.';\n}\n\n// Vom Modell erzeugte Link-/Bild-Fragmente ohne gültige URL entfernen\ntext = text\n  .replace(/!?\\[[^\\]]*\\]\\((?!https?:\\/\\/)[^)]*\\)/g, '')\n  .replace(/!?\\[[^\\]]*\\](?!\\()/g, '')\n  .replace(/[ \\t]+\\n/g, '\\n')\n  .trim();\n\n// Quellen & Screenshot deterministisch anhängen (nicht vom Modell abhängig)\nconst quellen = kontext.istKatalogFrage\n  ? (($('Dokumentenkatalog laden').first().json || {}).dokumente || []).map((d) => ({ titel: d.titel, fundstelle: d.kategorie, oeffnen_url: d.oeffnen_url, bild_url: '' }))\n  : (kontext.quellen || []);\nconst gesehen = new Set();\nconst links = [];\nfor (const q of quellen) {\n  if (gesehen.has(q.oeffnen_url) || text.includes(q.oeffnen_url)) continue;\n  gesehen.add(q.oeffnen_url);\n  links.push(`- [📄 ${q.titel}${q.fundstelle ? ' – ' + q.fundstelle : ''}](${q.oeffnen_url})`);\n}\nif (links.length > 0) {\n  text += `\\n\\n**${kontext.istKatalogFrage ? 'Dokumente' : 'Quellen'}:**\\n${links.join('\\n')}`;\n}\n// Screenshot der Seite bevorzugen, die das Modell in der Antwort nennt\nconst bild = quellen.find((q) => q.bild_url && q.fundstelle && text.includes(q.fundstelle)) || quellen.find((q) => q.bild_url);\nif (bild && !kontext.istKatalogFrage && !text.includes(bild.bild_url)) {\n  text += `\\n\\n![Screenshot: ${bild.titel}](${bild.bild_url})`;\n}\n\n// Zeitstempel & Antwortzeit\nconst sekunden = kontext.startMs ? Math.round((Date.now() - kontext.startMs) / 1000) : null;\nconst zeit = $now.setZone('Europe/Zurich').toFormat('dd.MM.yyyy, HH:mm');\ntext += `\\n\\n---\\n_🕒 ${zeit} Uhr${sekunden !== null ? ` · Antwortzeit ${sekunden} s` : ''} · ${raw.model || kontext.modell}_`;\n\nreturn [{ json: { output: text } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Wissens-Chat": {
+      "main": [
+        [
+          {
+            "node": "Dokumentenkatalog laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumentenkatalog laden": {
+      "main": [
+        [
+          {
+            "node": "Wissenssuche (Qdrant)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LocalAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Wissenssuche (Qdrant)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wissenssuche (Qdrant)": {
+      "main": [
+        [
+          {
+            "node": "Kontext aufbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kontext aufbereiten": {
+      "main": [
+        [
+          {
+            "node": "Claude antwortet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude antwortet": {
+      "main": [
+        [
+          {
+            "node": "Chat-Antwort ausgeben",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
