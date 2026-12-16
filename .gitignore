@@ -19,3 +19,6 @@ Thumbs.db
 
 # Lokale Sicherungen der Wissensdatenbank (Originaldateien)
 SzenarioWissensdatenbank/sicherung/
+
+# Grafik-Szenario (CD-Vorgaben, Fonts, Fotos, Druckdateien) – nicht versionieren
+SzenarioImage/
